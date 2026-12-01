@@ -73,7 +73,7 @@ describe("<Projects />", () => {
     fireEvent.click(screen.getByRole("button", { name: /select first project/i }));
 
     expect(mockNavigate).toHaveBeenCalledWith("/nodes", {
-      state: { projectId: "1111-1111-1111-1111" },
+      state: { projectId: "1111-1111-1111-1111", projectName: "STRATIF-AI" },
     });
   });
 

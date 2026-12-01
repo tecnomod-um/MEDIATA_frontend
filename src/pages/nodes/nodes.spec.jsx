@@ -141,6 +141,10 @@ vi.mock('../../components/Common/SchemaTray/schemaTray', () => ({
   ),
 }));
 
+vi.mock('../../components/Agents/ProjectInspection/projectInspection', () => ({
+  default: () => null,
+}));
+
 describe('<Nodes />', () => {
   let user;
 

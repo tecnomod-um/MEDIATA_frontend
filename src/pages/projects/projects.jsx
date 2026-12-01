@@ -49,7 +49,7 @@ const Projects = () => {
   }, []);
 
   const handleSelectProject = (project) => {
-    navigate("/nodes", { state: { projectId: project.id } });
+    navigate("/nodes", { state: { projectId: project.id, projectName: project.name } });
   };
 
   return (
