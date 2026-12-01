@@ -18,7 +18,9 @@ axiosInstance.interceptors.request.use(
 
     if (
       config.url.includes("/nodes/connect/info") ||
-      config.url.includes("/node/validate")
+      config.url.includes("/node/validate") ||
+      config.url === "/api/agents/summary/datasets" ||
+      (config.url === "/api/agents/summaries" && config.method?.toLowerCase() === "post")
     ) {
       const tgt = localStorage.getItem("kerberosTGT");
       if (tgt) config.headers["Kerberos-TGT"] = tgt;

@@ -12,6 +12,7 @@ import SchemaTray from "../../components/Common/SchemaTray/schemaTray";
 import { lightenColor } from "../../util/colors";
 import { storeNodeRoutingEntry } from "../../util/nodeAxiosSetup";
 import ProjectInspection from "../../components/Agents/ProjectInspection/projectInspection";
+import DatasetSummary from "../../components/Agents/DatasetSummary/datasetSummary";
 
 function buildFairDataPointUrl(node) {
   const baseUrl = node?.serviceUrl || node?.ip;
@@ -230,7 +231,10 @@ const Nodes = () => {
         onNodeClick={handleNodeClick}
         onJoinNodesDoubleClick={handleJoinNodesDoubleClick}
       />
-      {projectId != null && <ProjectInspection key={projectId} projectId={projectId} projectName={location.state?.projectName || location.state?.selectedProject?.name} />}
+      {projectId != null && <div className={NodesStyles.agentActions} key={projectId}>
+        <ProjectInspection projectId={projectId} projectName={location.state?.projectName || location.state?.selectedProject?.name} />
+        <DatasetSummary projectId={projectId} projectName={location.state?.projectName || location.state?.selectedProject?.name} />
+      </div>}
       <MetadataDisplay
         isOpen={showMetadataModal}
         metadata={metadata}

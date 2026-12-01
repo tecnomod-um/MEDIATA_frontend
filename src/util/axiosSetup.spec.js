@@ -163,6 +163,32 @@ describe('axiosSetup utility', () => {
       expect(result.headers['Kerberos-TGT']).toBeUndefined();
     });
 
+    it.each([
+      ['/api/agents/summary/datasets', 'get'], ['/api/agents/summaries', 'post'],
+    ])('adds JWT and header-only Kerberos credentials for summary endpoint %s', (url, method) => {
+      localStorage.setItem('jwtToken', 'summary-jwt');
+      localStorage.setItem('kerberosTGT', 'summary-tgt');
+      const request = { url, method, headers: {}, params: { projectId: 'p' }, data: { projectId: 'p' } };
+      const result = requestHandler(request);
+      expect(result.headers).toEqual({ Authorization: 'Bearer summary-jwt', 'Kerberos-TGT': 'summary-tgt' });
+      expect(result.params).toEqual({ projectId: 'p' });
+      expect(result.data).toEqual({ projectId: 'p' });
+      localStorage.setItem('kerberosTGT', 'renewed-tgt');
+      expect(requestHandler({ url, method, headers: {} }).headers['Kerberos-TGT']).toBe('renewed-tgt');
+    });
+
+    it.each(['get', 'delete'])('uses JWT alone for summary status/cancel (%s)', method => {
+      localStorage.setItem('jwtToken', 'summary-jwt');
+      localStorage.setItem('kerberosTGT', 'secret');
+      expect(requestHandler({ url: '/api/agents/summaries/run%2F1', method, headers: {} }).headers)
+        .toEqual({ Authorization: 'Bearer summary-jwt' });
+    });
+
+    it.each(['/api/agents/actions', '/api/agents/inspections', '/api/agents/summaries-other'])('does not expand TGT scope to %s', url => {
+      localStorage.setItem('kerberosTGT', 'secret');
+      expect(requestHandler({ url, headers: {} }).headers['Kerberos-TGT']).toBeUndefined();
+    });
+
     it('does not add Kerberos-TGT header when TGT is missing', () => {
       expect(requestHandler).toBeTypeOf('function');
 
