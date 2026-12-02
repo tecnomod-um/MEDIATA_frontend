@@ -3,7 +3,7 @@
   top: 55px;
   right: 0;
   height: calc(100% - 55px);
-  z-index: 998;
+  z-index: 20;
 }
 
 .tray {

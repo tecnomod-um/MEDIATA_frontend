@@ -13,6 +13,8 @@ export function SafeUiIntentProvider({ enabled, children }) {
   const location = useLocation();
   const { project } = useAgentProject();
   const { selectedNodes } = useNode() || {};
+  const navigation = useRef({ location, navigate, selectedNodes });
+  navigation.current = { location, navigate, selectedNodes };
   const registry = useRef(new Map());
   const selectedElement = useRef(null);
   const [offeredIntent, setOfferedIntent] = useState(null);
@@ -42,6 +44,7 @@ export function SafeUiIntentProvider({ enabled, children }) {
     setOfferedIntent(intent); setStatus(''); return true;
   }, [enabled]);
   const requestUiIntent = useCallback((value, { userRequested = false } = {}) => {
+    const { location, navigate, selectedNodes } = navigation.current;
     const intent = validateUiIntent(value);
     if (!enabled || !intent || !userRequested) return false;
     setOfferedIntent(intent);
@@ -56,7 +59,7 @@ export function SafeUiIntentProvider({ enabled, children }) {
     setPending({ intent, fromKey: location.key });
     if (location.pathname !== UI_VIEWS[intent.view]) navigate(UI_VIEWS[intent.view]);
     return true;
-  }, [enabled, project?.id, selectedNodes, location.key, location.pathname, navigate]);
+  }, [enabled, project?.id]);
   useEffect(() => {
     if (!pending) return;
     const { intent, fromKey } = pending;

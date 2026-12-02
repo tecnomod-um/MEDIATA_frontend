@@ -35,7 +35,8 @@ const App = () => {
     <AgentProjectProvider enabled={isAuthenticated}>
     <SafeUiIntentProvider enabled={isAuthenticated}>
       <div id="overlay"></div>
-      <Navbar agentControl={isAuthenticated ? <AgentTray /> : null} />
+      <Navbar />
+      {isAuthenticated && <AgentTray />}
       <Suspense fallback={null}>
         <Routes>
           <Route path="/" element={<Main />} />

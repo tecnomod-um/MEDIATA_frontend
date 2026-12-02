@@ -47,6 +47,10 @@ describe('shared collapsible Agent panel', () => {
     await screen.findByRole('button', { name: 'Inspect project' });
     expect(getAgentActions).toHaveBeenCalledOnce();
     expect(getProjectList).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'About view' }));
+    expect(screen.getByRole('button', { name: 'Agent' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Agent project')).toHaveValue('p');
+    expect(getAgentActions).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Close Agent panel' }));
     fireEvent.click(screen.getByRole('button', { name: 'About view' }));
     expect(getAgentActions).toHaveBeenCalledOnce();

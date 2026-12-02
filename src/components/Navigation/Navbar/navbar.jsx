@@ -22,7 +22,7 @@ function FileSearchIcon() {
 }
 
 // Main navigation bar used throughout the app
-function Navbar({ agentControl = null }) {
+function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [animate, setAnimate] = useState(false);
 
@@ -98,7 +98,6 @@ function Navbar({ agentControl = null }) {
             fetchpriority="high"
           />
         </Link>
-        {isAuthenticated && agentControl}
       </div>
 
       <div className={NavbarStyles.navlinks}>

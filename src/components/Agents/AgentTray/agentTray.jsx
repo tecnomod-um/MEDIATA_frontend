@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import CloseIcon from '@mui/icons-material/Close';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -10,9 +11,12 @@ import { getProjectList } from '../../../util/petitionHandler';
 import { getAgentActions } from '../../../util/agentInspections';
 import Styles from './agentTray.module.css';
 
-export default function AgentTray() {
+const InspectionAction = React.memo(ProjectInspection);
+const SummaryAction = React.memo(DatasetSummary);
+
+function AgentTray() {
   const { project, selectProject } = useAgentProject();
-  const { offeredIntent, requestUiIntent, status, requestNumber } = useSafeUiIntent();
+  const { offeredIntent, requestUiIntent, status } = useSafeUiIntent();
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState([]);
   const [error, setError] = useState('');
@@ -24,10 +28,18 @@ export default function AgentTray() {
   const [scopes, setScopes] = useState([]);
   const [tasks, setTasks] = useState({});
   const trigger = useRef(null), closeButton = useRef(null);
-  const reportTask = useCallback((key, task) => setTasks(current => ({ ...current, [key]: task })), []);
+  const reportTask = useCallback((key, task) => setTasks(current => {
+    const previous = current[key];
+    if (previous === task || (!previous && !task)
+      || (previous && task && Object.keys(task).every(field => previous[field] === task[field]))) return current;
+    return { ...current, [key]: task };
+  }), []);
   useEffect(() => {
-    if (open && project) setScopes(current => current.some(item => item.id === project.id)
-      ? current.map(item => item.id === project.id ? project : item) : [...current, project]);
+    if (open && project) setScopes(current => {
+      const existing = current.find(item => item.id === project.id);
+      if (existing?.name === project.name) return current;
+      return existing ? current.map(item => item.id === project.id ? project : item) : [...current, project];
+    });
   }, [open, project?.id, project?.name]);
   useEffect(() => {
     if (!open) return;
@@ -44,14 +56,9 @@ export default function AgentTray() {
     return () => { alive = false; controller.abort(); };
   }, [open, attempt]);
   useEffect(() => { if (open) closeButton.current?.focus(); }, [open]);
-  useEffect(() => { if (requestNumber) setOpen(false); }, [requestNumber]);
   const close = () => { setOpen(false); trigger.current?.focus(); };
   const active = Object.values(tasks).filter(task => task?.active).length;
-  return <div className={Styles.root}>
-    <button ref={trigger} className={Styles.tab} type="button" aria-label="Agent" aria-expanded={open} aria-controls="agent-drawer"
-      onClick={() => open ? close() : setOpen(true)} title="Agent tasks">
-      <SmartToyOutlinedIcon fontSize="small" />{active > 0 && <span className={Styles.dot} aria-label={`${active} active tasks`} />}
-    </button>
+  return createPortal(<div className={Styles.root}>
     <aside id="agent-drawer" className={Styles.drawer} hidden={!open} aria-labelledby="agent-drawer-title"
       onKeyDown={event => {
         if (event.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) { event.stopPropagation(); close(); }
@@ -77,8 +84,8 @@ export default function AgentTray() {
         {catalogueError && <div role="alert">{catalogueError} <button type="button" onClick={() => setAttempt(value => value + 1)} title="Retry agent availability" aria-label="Retry agent availability"><RefreshIcon fontSize="small" /></button></div>}
         {!catalogueLoading && !catalogueError && catalogue && (!catalogue.enabled || !catalogue.actions.some(action => ['inspect-project', 'summarize-dataset'].includes(action.id))) && <p>Agent actions are unavailable.</p>}
         {scopes.map(scope => <div key={scope.id} hidden={scope.id !== project?.id} className={Styles.actions}>
-          <ProjectInspection projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} actionCatalogue={catalogue} />
-          <DatasetSummary projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} actionCatalogue={catalogue} />
+          <InspectionAction projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} actionCatalogue={catalogue} />
+          <SummaryAction projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} actionCatalogue={catalogue} />
         </div>)}
         <section className={Styles.tasks} aria-label="Agent task activity">
           <h3>Tasks {active > 0 && `(${active} active)`}</h3>
@@ -90,13 +97,17 @@ export default function AgentTray() {
         {offeredIntent && <section className={Styles.tasks} aria-label="Feature navigation">
           <p>{offeredIntent.target.fileName} / {offeredIntent.target.featureName}</p>
           <button type="button" onClick={() => {
-            if (requestUiIntent(offeredIntent, { userRequested: true })) close();
+            requestUiIntent(offeredIntent, { userRequested: true });
           }}>Show in {offeredIntent.view === 'discovery' ? 'Discovery' : 'Alignment'}</button>
         </section>}
+        {status && <p className={Styles.status} role="status" aria-live="polite">{status}</p>}
       </div>
     </aside>
-    {status && <div className={Styles.status} role="status" aria-live="polite">{status}
-      <button type="button" onClick={() => setOpen(true)}>Agent</button>
-    </div>}
-  </div>;
+    <button ref={trigger} className={Styles.tab} type="button" aria-label="Agent" aria-expanded={open} aria-controls="agent-drawer"
+      onClick={() => open ? close() : setOpen(true)} title="Agent tasks">
+      <SmartToyOutlinedIcon fontSize="small" />{active > 0 && <span className={Styles.dot} aria-label={`${active} active tasks`} />}
+    </button>
+  </div>, document.body);
 }
+
+export default React.memo(AgentTray);
