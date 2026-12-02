@@ -233,6 +233,8 @@
     background-position var(--transition-duration-slow) ease-in-out,
     box-shadow var(--transition-duration-fast) ease-in-out;
 }
+.processActionRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.agentDock { display: block; width: 44px; height: 44px; }
 
 .processMappingsButton::before,
 .processMappingsButton::after {

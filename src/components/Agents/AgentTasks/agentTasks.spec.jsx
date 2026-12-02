@@ -29,6 +29,8 @@ describe('reviewed agent task controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run a task' }));
     expect(screen.getByText('Completed')).toBeInTheDocument();
     expect(tasks.runTask).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/Tool catalogue/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/FIPA trace/)).not.toBeInTheDocument();
   });
   it('discards an unexecuted draft before allowing a new task', async () => {
     tasks.cancelTask.mockResolvedValue({ ...draft, state: 'CANCELLED' });
@@ -40,5 +42,14 @@ describe('reviewed agent task controls', () => {
     await screen.findByRole('button', { name: 'Review plan' });
     expect(tasks.cancelTask).toHaveBeenCalledWith('plan');
     expect(tasks.runTask).not.toHaveBeenCalled();
+  });
+  it('keeps developer inputs out of the default task menu', async () => {
+    setup(); fireEvent.click(screen.getByRole('button', { name: 'Run a task' }));
+    await waitFor(() => expect(screen.queryByText('Loading available tasks...')).not.toBeInTheDocument());
+    expect(screen.queryByRole('option', { name: 'Review a typed tool plan' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Check processing job' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Advanced options'));
+    expect(screen.getByRole('option', { name: 'Review a typed tool plan' })).toBeInTheDocument();
+    expect(screen.getByText('Tool catalogue (1)')).toBeInTheDocument();
   });
 });

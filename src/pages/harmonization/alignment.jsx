@@ -1636,6 +1636,7 @@ function Alignment() {
             styles={AlignmentStyles}
           >
             <MappingsResult
+              agentDockActive={!isMobile || activeMobilePanel === 'hierarchy'}
               mappings={mappings}
               schema={schema}
               columnsData={columnsData}

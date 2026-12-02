@@ -15,6 +15,7 @@ import HL7FHIR from "./pages/harmonization/hl7FHIR";
 import AgentTray from "./components/Agents/AgentTray/agentTray";
 import { AgentProjectProvider } from "./context/agentProjectContext";
 import { SafeUiIntentProvider } from "./context/safeUiIntentContext";
+import { AgentDockProvider } from "./context/agentDockContext";
 
 const Main = lazy(() => import("./pages/main/main"));
 const Login = lazy(() => import("./pages/login/login"));
@@ -25,7 +26,8 @@ const Projects = lazy(() => import("./pages/projects/projects"));
 
 // Application entry point and routing configuration
 const App = () => {
-  const { logout, isAuthenticated } = useAuth();
+  const { logout, isAuthenticated, isLoading } = useAuth();
+  const showAgents = isAuthenticated && !isLoading;
 
   useEffect(() => {
     setupAxiosInterceptors(logout);
@@ -34,9 +36,10 @@ const App = () => {
   return (
     <AgentProjectProvider enabled={isAuthenticated}>
     <SafeUiIntentProvider enabled={isAuthenticated}>
+    <AgentDockProvider enabled={showAgents}>
       <div id="overlay"></div>
       <Navbar />
-      {isAuthenticated && <AgentTray />}
+      {showAgents && <AgentTray />}
       <Suspense fallback={null}>
         <Routes>
           <Route path="/" element={<Main />} />
@@ -61,6 +64,7 @@ const App = () => {
           </Route>
         </Routes>
       </Suspense>
+    </AgentDockProvider>
     </SafeUiIntentProvider>
     </AgentProjectProvider>
   );

@@ -1,0 +1,14 @@
+.modal { width: min(680px, 94vw); height: min(560px, 80dvh); }
+.loadRail { height: 4px; flex: 0 0 4px; }
+.loadRail :global(.MuiLinearProgress-root) { background: var(--background-color-3); }
+.loadRail :global(.MuiLinearProgress-bar) { background: var(--annotation-accent); }
+.content { display: flex; flex-direction: column; gap: var(--space-3); overflow-y: auto; min-height: 0; overflow-wrap: anywhere; }
+.content h4 { font-size: var(--font-size-base); margin: var(--space-3) 0 var(--space-2); }
+.content p { margin: 0; }
+.content ul, .content ol { margin: var(--space-2) 0; padding-left: var(--space-5); }
+.content li { margin-bottom: var(--space-2); }
+.question { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: end; }
+.icon { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; }
+.notice { font-size: var(--font-size-sm); color: var(--text-color-secondary); }
+@media (max-width: 450px) { .question { grid-template-columns: minmax(0, 1fr); } .question button { justify-self: end; } }
+@media (prefers-reduced-motion: reduce) { .loadRail :global(.MuiLinearProgress-bar) { animation: none; } }

@@ -1,0 +1,18 @@
+.activity { min-width: 0; overflow-wrap: anywhere; }
+.rail { height: 4px; margin-bottom: var(--space-2); }
+.rail :global(.MuiLinearProgress-root) { background: var(--background-color-3); }
+.rail :global(.MuiLinearProgress-bar) { background: var(--annotation-accent); }
+.activity h4 { font-size: var(--font-size-base); margin: var(--space-2) 0; }
+.message { font-size: var(--font-size-sm); color: var(--text-color-secondary); margin: 0; }
+.activity .actors { list-style: none; padding: 0; margin: var(--space-2) 0; }
+.activity .actors li { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: var(--space-2); min-height: 44px; margin: 0; padding: var(--space-2) 0; }
+.icon { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--annotation-accent); }
+.actorLine { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-2); font-size: var(--font-size-sm); }
+.actorLine > span, .tool { font-size: var(--font-size-sm); color: var(--text-color-secondary); }
+.tool { display: block; }
+.timeline { font-size: var(--font-size-sm); }
+.timeline ol { max-height: 220px; overflow-y: auto; padding-left: var(--space-5); margin: var(--space-2) 0; }
+.timeline li { margin-bottom: var(--space-2); }
+.timeline li > span, .timeline time { display: block; }
+.timeline time { color: var(--text-color-secondary); }
+@media (prefers-reduced-motion: reduce) { .rail :global(.MuiLinearProgress-bar), .icon :global(.MuiCircularProgress-root) { animation: none; } }

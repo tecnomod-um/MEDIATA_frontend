@@ -7,8 +7,11 @@ import LinearProgress from '@mui/material/LinearProgress';
 import ProjectInspection from '../ProjectInspection/projectInspection';
 import DatasetSummary from '../DatasetSummary/datasetSummary';
 import AgentTasks from '../AgentTasks/agentTasks';
+import PlatformHelp from '../PlatformHelp/platformHelp';
+import AgentProgress from '../AgentProgress/agentProgress';
 import { useAgentProject } from '../../../context/agentProjectContext';
 import { useSafeUiIntent } from '../../../context/safeUiIntentContext';
+import { useAgentDockPosition } from '../../../context/agentDockContext';
 import { getProjectList } from '../../../util/petitionHandler';
 import { getAgentActions } from '../../../util/agentInspections';
 import Styles from './agentTray.module.css';
@@ -16,8 +19,10 @@ import Styles from './agentTray.module.css';
 const InspectionAction = React.memo(ProjectInspection);
 const SummaryAction = React.memo(DatasetSummary);
 const TaskAction = React.memo(AgentTasks);
+const HelpAction = React.memo(PlatformHelp);
 
 function AgentTray() {
+  const dockPosition = useAgentDockPosition();
   const { project, selectProject } = useAgentProject();
   const { offeredIntent, requestUiIntent, status } = useSafeUiIntent();
   const [open, setOpen] = useState(false);
@@ -61,7 +66,7 @@ function AgentTray() {
   useEffect(() => { if (open) closeButton.current?.focus(); }, [open]);
   const close = () => { setOpen(false); trigger.current?.focus(); };
   const active = Object.values(tasks).filter(task => task?.active).length;
-  return createPortal(<div className={Styles.root}>
+  return createPortal(<div className={Styles.root} style={dockPosition || undefined}>
     <aside id="agent-drawer" className={`${Styles.drawer} ${open ? Styles.drawerOpen : ''}`} aria-hidden={!open} inert={open ? undefined : ''} aria-labelledby="agent-drawer-title"
       onKeyDown={event => {
         if (event.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) { event.stopPropagation(); close(); }
@@ -71,6 +76,7 @@ function AgentTray() {
       </header>
       <div className={Styles.loadRail}>{(loading || catalogueLoading) && <LinearProgress aria-label="Loading agent availability" />}</div>
       <div className={Styles.content}>
+        <HelpAction />
         <label className={Styles.field}>Project
           <select aria-label="Agent project" value={project?.id || ''} disabled={loading} onChange={event => {
             const next = projects.find(item => String(item.id) === event.target.value);
@@ -96,6 +102,7 @@ function AgentTray() {
           {!Object.values(tasks).some(Boolean) && <p>No tasks started.</p>}
           <ul>{Object.entries(tasks).filter(([, task]) => task).map(([key, task]) => <li key={key}>
             <strong>{task.label}</strong><span>{task.scope}</span><span>{task.status}</span>
+            {task.progress && <AgentProgress progress={task.progress} state={task.state} compact />}
           </li>)}</ul>
         </section>
         {offeredIntent && <section className={Styles.tasks} aria-label="Feature navigation">

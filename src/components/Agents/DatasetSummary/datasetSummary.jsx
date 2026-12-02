@@ -14,6 +14,7 @@ import {
   summaryErrorMessage, summaryText, MAX_VARIABLES,
 } from "../../../util/agentSummaries";
 import { inspectionProjectName } from "../ProjectInspection/inspectionReportData";
+import AgentProgress from '../AgentProgress/agentProgress';
 import ModalStyles from "../../Alignment/DescriptionModal/descriptionModal.module.css";
 import Styles from "../ProjectInspection/projectInspection.module.css";
 import SummaryStyles from "./datasetSummary.module.css";
@@ -153,8 +154,9 @@ export default function DatasetSummary({ projectId, projectName, onTaskChange, a
       label: 'Summarize dataset', scope: `${displayName}${dataset ? ` / ${dataset.nodeName || dataset.nodeId} / ${dataset.fileName}` : ''}`,
       active: running || !!pending,
       status: expired ? 'Expired or unavailable' : pollError ? 'Status unavailable; reopen to retry' : pending ? 'Request pending' : labels[run?.state],
+      progress: run?.progress, state: pollError || expired ? 'UNKNOWN' : run?.state,
     } : null);
-  }, [onTaskChange, projectId, displayName, dataset, run, running, pending, expired, pollError]);
+  }, [onTaskChange, projectId, displayName, dataset, run?.id, run?.state, run?.progress?.events?.at(-1)?.sequence, running, pending, expired, pollError]);
 
   useEffect(() => {
     if (!open) return;
@@ -235,6 +237,7 @@ export default function DatasetSummary({ projectId, projectName, onTaskChange, a
             <div className={Styles.timestamps}>{[["Started", run.startedAt], ["Finished", run.finishedAt]].filter(([, value]) => value).map(([label, value]) =>
               <span key={label}>{label}: <time dateTime={value}>{Number.isNaN(new Date(value).getTime()) ? value : new Date(value).toLocaleString()}</time></span>
             )}</div>
+            <AgentProgress progress={run.progress} state={pollError || expired ? 'UNKNOWN' : run.state} />
             {run.state === "PARTIAL" && <p>Some statistics could not be released. Review omissions and decisions.</p>}
             {run.state === "FAILED" && <p>The summary failed.</p>}
             {run.state === "CANCELLED" && <p>The summary was cancelled.</p>}

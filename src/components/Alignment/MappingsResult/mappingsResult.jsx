@@ -8,6 +8,7 @@ import DeleteSweepOutlinedIcon from "@mui/icons-material/DeleteSweepOutlined";
 import RestoreOutlinedIcon from "@mui/icons-material/RestoreOutlined";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
+import { AgentDockSlot } from '../../../context/agentDockContext';
 
 const MappingHierarchyEntry = React.memo(function MappingHierarchyEntry({
   mappingIndex,
@@ -39,7 +40,7 @@ const MappingHierarchyEntry = React.memo(function MappingHierarchyEntry({
   );
 });
 
-function MappingsResult({ mappings, columnsData, deletedItems, missingDefaultCount = 0, processingStatus, onUndoDelete, onDeleteMapping, onClearMappings, onRestoreDefaults, onOpenFileMapper, formatValue, setMappings, onSelectMapping, schema, onUploadMappings }) {
+function MappingsResult({ mappings, columnsData, deletedItems, missingDefaultCount = 0, processingStatus, onUndoDelete, onDeleteMapping, onClearMappings, onRestoreDefaults, onOpenFileMapper, formatValue, setMappings, onSelectMapping, schema, onUploadMappings, agentDockActive = true }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
   const [restoreAnchor, setRestoreAnchor] = useState(null);
@@ -232,7 +233,7 @@ function MappingsResult({ mappings, columnsData, deletedItems, missingDefaultCou
           onUploadMappings={onUploadMappings}
         />
 
-        <button
+        <div className={MappingsResultStyles.processActionRow}><button
           className={MappingsResultStyles.processMappingsButton}
           onClick={onOpenFileMapper}
           disabled={processingStatus === "processing"}
@@ -248,7 +249,7 @@ function MappingsResult({ mappings, columnsData, deletedItems, missingDefaultCou
           ) : (
             "Process datasets"
           )}
-        </button>
+        </button><AgentDockSlot active={agentDockActive} className={MappingsResultStyles.agentDock} /></div>
       </div>
 
       <DeleteConfirmation

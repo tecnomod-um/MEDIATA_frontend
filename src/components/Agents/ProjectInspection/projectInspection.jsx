@@ -13,6 +13,7 @@ import {
 import ModalStyles from "../../Alignment/DescriptionModal/descriptionModal.module.css";
 import Styles from "./projectInspection.module.css";
 import InspectionReport from "./inspectionReport";
+import AgentProgress from '../AgentProgress/agentProgress';
 import { inspectionFailureMessage, inspectionProjectName } from "./inspectionReportData";
 
 const stateLabels = {
@@ -89,8 +90,9 @@ export default function ProjectInspection({ projectId, projectName, onTaskChange
     onTaskChange?.(`inspection:${projectId}`, inspection || pending ? {
       label: 'Inspect project', scope: displayName, active: !!pending || (state === 'RUNNING' && !expired),
       status: expired ? 'Expired or unavailable' : pollError ? 'Status unavailable; reopen to retry' : pending ? 'Request pending' : stateLabels[state],
+      progress: inspection?.progress, state: pollError || expired ? 'UNKNOWN' : state,
     } : null);
-  }, [onTaskChange, projectId, displayName, inspection, pending, state, expired, pollError]);
+  }, [onTaskChange, projectId, displayName, id, inspection?.progress?.events?.at(-1)?.sequence, pending, state, expired, pollError]);
 
   useEffect(() => {
     if (!open) return;
@@ -170,6 +172,7 @@ export default function ProjectInspection({ projectId, projectName, onTaskChange
               <strong>{expired ? "Expired or unavailable" : pollError ? "Status unavailable" : stateLabels[state]}</strong>
               {pending === "cancel" && <span>Requesting cancellation...</span>}
             </div>
+            <AgentProgress progress={inspection.progress} state={pollError || expired ? 'UNKNOWN' : state} />
             <div className={Styles.timestamps}>
               <Timestamp label="Started" value={inspection.startedAt} />
               <Timestamp label="Finished" value={inspection.finishedAt} />

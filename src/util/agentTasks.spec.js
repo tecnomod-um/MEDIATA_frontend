@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { buildTaskPlan, taskDefinitions, runTask } from './agentTasks';
+import { buildTaskPlan, taskDefinitions, taskFollowUp, runTask } from './agentTasks';
 import api from './axiosSetup';
 vi.mock('./axiosSetup', () => ({ default: { post: vi.fn() } }));
 const build = (id, fields = {}) => buildTaskPlan({ definition: taskDefinitions.find(task => task.id === id), projectId: 'p', nodeId: 'n', fileName: 'input.csv', ...fields });
@@ -35,5 +35,15 @@ describe('agent task contracts', () => {
     await runTask({ id: 'id', fingerprint: 'reviewed' });
     expect(api.post).toHaveBeenCalledWith('/api/agents/plans/id/run', { fingerprint: 'reviewed' }, expect.objectContaining({ preserveSessionOnForbidden: true, headers: { 'Kerberos-TGT': 'test-tgt' } }));
     localStorage.removeItem('kerberosTGT');
+  });
+  it('creates progress and result actions only from the current plan owned-job reference', () => {
+    const node = { nodeId: 'n', projectId: 'p' };
+    const submitted = { state: 'SUBMITTED', steps: [{ tool: 'cleaning.start', input: { node } }], report: { steps: [{ index: 0, tool: 'cleaning.start', result: { accepted: true, jobId: 'job' } }] } };
+    expect(taskFollowUp(submitted)).toEqual({ action: 'job-status', nodeId: 'n', jobKind: 'CLEANING', jobId: 'job' });
+    const done = { state: 'COMPLETED', steps: [{ input: { node, kind: 'CLEANING', jobId: 'job' } }], report: { steps: [{ index: 0, tool: 'node_jobs.status', result: { state: 'DONE' } }] } };
+    expect(taskFollowUp(done).action).toBe('job-result');
+    submitted.report.steps[0].error = { message: 'denied' };
+    expect(taskFollowUp(submitted)).toBeNull();
+    expect(taskFollowUp({ state: 'SUBMITTED', report: submitted.report, steps: [] })).toBeNull();
   });
 });

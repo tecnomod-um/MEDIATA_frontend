@@ -12,14 +12,30 @@ export const taskDefinitions = [
   { id: 'registry', label: 'Find registry transformations', group: 'Mapping', tool: 'semantic_cde.registry_matches', node: true, file: true },
   { id: 'validate', label: 'Validate cleaning options', group: 'Processing', tool: 'cleaning.validate', node: true, file: true, cleaning: true },
   { id: 'clean', label: 'Apply reviewed cleaning', group: 'Processing', tool: 'cleaning.start', node: true, file: true, cleaning: true, warning: 'Cleaning modifies the selected source file in place.' },
-  { id: 'harmonize', label: 'Apply reviewed harmonization', group: 'Processing', tool: 'harmonization.start', node: true, document: 'Processing request (.json)', warning: 'The exact mapping specification and file assignments will be applied at the selected node.' },
+  { id: 'harmonize', label: 'Apply reviewed harmonization', group: 'Processing', tool: 'harmonization.start', node: true, advanced: true, document: 'Processing request (.json)', warning: 'The exact mapping specification and file assignments will be applied at the selected node.' },
   { id: 'provenance', label: 'Inspect project provenance', group: 'Provenance', tool: 'provenance.export' },
   { id: 'fdp', label: 'Inspect node FDP metadata', group: 'Provenance', tool: 'nodes.fdp_metadata', node: true },
   { id: 'publish', label: 'Publish node catalogue', group: 'Provenance', tool: 'nodes.fdp_publish', node: true, warning: 'Publishes the current node catalogue to its FDP.' },
-  { id: 'job-status', label: 'Check processing job', group: 'Processing', tool: 'node_jobs.status', node: true, job: true },
-  { id: 'job-result', label: 'Retrieve processing result', group: 'Processing', tool: 'node_jobs.result', node: true, job: true },
-  { id: 'custom', label: 'Review a typed tool plan', group: 'Advanced', document: 'Typed plan (.json)' },
+  { id: 'job-status', label: 'Check processing job', group: 'Processing', tool: 'node_jobs.status', node: true, job: true, advanced: true },
+  { id: 'job-result', label: 'Retrieve processing result', group: 'Processing', tool: 'node_jobs.result', node: true, job: true, advanced: true },
+  { id: 'custom', label: 'Review a typed tool plan', group: 'Advanced', document: 'Typed plan (.json)', advanced: true },
 ];
+export const toolLabel = tool => taskDefinitions.find(task => task.tool === tool)?.label || tool.replace(/[._]/g, ' ');
+export const effectLabel = effect => ({ READ_ONLY: 'Read only', COMPUTE: 'Computes a result', WRITE: 'Changes data', START_PROCESSING: 'Starts processing' }[effect] || '');
+
+export function taskFollowUp(plan) {
+  for (const step of [...(plan?.report?.steps || [])].reverse()) {
+    if (step.error) continue;
+    const input = plan.steps?.[step.index]?.input;
+    if (!input?.node?.nodeId) continue;
+    const kind = { 'datasets.profile': 'DISCOVERY', 'datasets.filter': 'DISCOVERY', 'cleaning.start': 'CLEANING', 'harmonization.start': 'HARMONIZATION' }[step.tool];
+    if (plan.state === 'SUBMITTED' && kind && step.result?.accepted === true && typeof step.result.jobId === 'string')
+      return { action: 'job-status', nodeId: input.node.nodeId, jobKind: kind, jobId: step.result.jobId };
+    if (step.tool === 'node_jobs.status' && plan.state === 'COMPLETED' && ['DONE', 'RUNNING', 'QUEUED', 'PENDING'].includes(step.result?.state))
+      return { action: step.result.state === 'DONE' ? 'job-result' : 'job-status', nodeId: input.node.nodeId, jobKind: input.kind, jobId: input.jobId };
+  }
+  return null;
+}
 
 export function buildTaskPlan({ definition, projectId, nodeId, fileName, query, document, cleaning, jobId, jobKind, globalScope = false }) {
   if (!definition || !projectId) throw new Error('Select a task and project.');
