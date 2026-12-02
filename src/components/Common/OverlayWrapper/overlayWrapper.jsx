@@ -4,7 +4,7 @@ import { CSSTransition } from "react-transition-group";
 import OverlayWrapperStyles from "./overlayWrapper.module.css";
 
 // Modal overlay wrapper used through the app
-function OverlayWrapper({ isOpen, children, closeModal, maxWidth, modalClassName = "" }) {
+function OverlayWrapper({ isOpen, children, closeModal, maxWidth, modalClassName = "", transitionTimeout = { enter: 150, exit: 0 } }) {
 
   const modalRef = useRef(null);
   const [mouseDownOnBackdrop, setMouseDownOnBackdrop] = useState(false);
@@ -21,11 +21,13 @@ function OverlayWrapper({ isOpen, children, closeModal, maxWidth, modalClassName
     if (mouseDownOnBackdrop && e.target === e.currentTarget) closeModal();
     setMouseDownOnBackdrop(false);
   };
+  const overlay = document.getElementById("overlay");
+  if (!overlay && !isOpen) return null;
   
   return createPortal(
     <CSSTransition
       in={isOpen}
-      timeout={{ enter: 150, exit: 0 }}
+      timeout={transitionTimeout}
       classNames={{
         enter: OverlayWrapperStyles.fadeEnter,
         enterActive: OverlayWrapperStyles.fadeEnterActive,
@@ -48,7 +50,7 @@ function OverlayWrapper({ isOpen, children, closeModal, maxWidth, modalClassName
       </div>
 
     </CSSTransition>,
-    document.getElementById("overlay")
+    overlay
   );
 }
 

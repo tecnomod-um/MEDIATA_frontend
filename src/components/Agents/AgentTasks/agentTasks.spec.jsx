@@ -1,0 +1,44 @@
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+import AgentTasks from './agentTasks';
+import * as tasks from '../../../util/agentTasks';
+vi.mock('../../../util/agentTasks', async original => ({ ...await original(), getTaskCapabilities: vi.fn(), getTaskNodes: vi.fn(), getTaskFiles: vi.fn(), proposeTask: vi.fn(), runTask: vi.fn(), getTask: vi.fn(), cancelTask: vi.fn() }));
+const draft = { id: 'plan', fingerprint: 'a'.repeat(64), state: 'AWAITING_CONFIRMATION', steps: [{ tool: 'provenance.export', version: 1, input: { projectId: 'p' } }] };
+beforeEach(() => {
+  vi.clearAllMocks();
+  tasks.getTaskCapabilities.mockResolvedValue({ enabled: true, specialists: [{ role: 'PROVENANCE', tools: [{ name: 'provenance.export', contractVersion: 1, enabled: true, effect: 'READ_ONLY' }] }], gaps: [] });
+  tasks.getTaskNodes.mockResolvedValue([{ nodeId: 'n', name: 'Hospital' }]);
+  tasks.proposeTask.mockResolvedValue(draft);
+  tasks.runTask.mockResolvedValue({ ...draft, state: 'COMPLETED', report: { steps: [{ index: 0, tool: 'provenance.export', result: { content: '{}' } }], messages: [] } });
+});
+function setup() { render(<><div id="overlay" /><AgentTasks projectId="p" projectName="Study" enabled onTaskChange={vi.fn()} /></>); }
+describe('reviewed agent task controls', () => {
+  it('does not execute while preparing a task and runs only after explicit confirmation', async () => {
+    setup(); fireEvent.click(screen.getByRole('button', { name: 'Run a task' }));
+    await screen.findByRole('option', { name: 'Inspect project provenance' });
+    await waitFor(() => expect(screen.queryByText('Loading available tasks...')).not.toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Agent task'), { target: { value: 'provenance' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review plan' }));
+    await screen.findByText('Awaiting confirmation');
+    expect(tasks.runTask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and run' }));
+    await screen.findByText('Completed');
+    expect(tasks.runTask).toHaveBeenCalledWith(draft);
+    fireEvent.click(screen.getByRole('button', { name: 'Close agent tasks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run a task' }));
+    expect(screen.getByText('Completed')).toBeInTheDocument();
+    expect(tasks.runTask).toHaveBeenCalledOnce();
+  });
+  it('discards an unexecuted draft before allowing a new task', async () => {
+    tasks.cancelTask.mockResolvedValue({ ...draft, state: 'CANCELLED' });
+    setup(); fireEvent.click(screen.getByRole('button', { name: 'Run a task' }));
+    await waitFor(() => expect(screen.queryByText('Loading available tasks...')).not.toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Agent task'), { target: { value: 'provenance' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review plan' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard plan' }));
+    await screen.findByRole('button', { name: 'Review plan' });
+    expect(tasks.cancelTask).toHaveBeenCalledWith('plan');
+    expect(tasks.runTask).not.toHaveBeenCalled();
+  });
+});

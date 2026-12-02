@@ -73,6 +73,6 @@
 .toastContainer {
   position: fixed;
   top: 65px;
-  z-index: 1101 !important;
+  z-index: 8 !important;
   pointer-events: none;
 }

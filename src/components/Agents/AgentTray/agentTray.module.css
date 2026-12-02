@@ -1,6 +1,6 @@
 /* Outside view stacking contexts, above drawers and below modal overlays. */
 .root { position: fixed; right: max(var(--space-4), env(safe-area-inset-right)); bottom: max(var(--space-4), env(safe-area-inset-bottom)); z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); color: var(--text-color-primary); pointer-events: none; }
-.drawer, .tab { pointer-events: auto; }
+.tab { pointer-events: auto; }
 .tab { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: var(--space-2); border-radius: var(--space-2); box-shadow: var(--box-shadow-md); }
 .root button, .root select { color: var(--text-color-primary); background: var(--background-color-card); border: 1px solid var(--border-color); font: inherit; cursor: pointer; }
 .root button:focus-visible, .root select:focus-visible { outline: 2px solid var(--heading-color); outline-offset: 2px; }
@@ -8,7 +8,14 @@
 .root .tab { color: var(--text-color-on-darkbg); background: var(--background-nav-and-headers-background-color); border-color: var(--border-color); }
 .root .tab:hover, .root .tab[aria-expanded="true"] { background: var(--background-nav-background-color-hover); }
 .drawer { width: min(360px, calc(100vw - 2 * var(--space-4) - env(safe-area-inset-left) - env(safe-area-inset-right))); max-height: calc(100dvh - 55px - 44px - 2 * var(--space-4) - 2 * var(--space-2) - env(safe-area-inset-bottom)); background: var(--background-color-2); border: 1px solid var(--border-color); border-radius: var(--space-2); box-shadow: var(--box-shadow-lg); overflow-y: auto; overflow-wrap: anywhere; white-space: normal; user-select: text; overscroll-behavior: contain; }
-.drawer[hidden], .actions[hidden] { display: none; }
+.drawer { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(var(--space-2)); transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1), transform 200ms cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 200ms; }
+.drawerOpen { opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0); transition-delay: 0s; }
+.actions[hidden] { display: none; }
+.loadRail { height: 4px; }
+.loadRail :global(.MuiLinearProgress-root) { background: var(--background-color-3); }
+.loadRail :global(.MuiLinearProgress-bar) { background: var(--annotation-accent); }
+.loadStatus { min-height: 1.3em; font-size: var(--font-size-sm); color: var(--text-color-secondary); }
+.actionRegion { min-height: 130px; }
 .header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border-color); }
 .header h2 { font-size: var(--font-size-lg); margin: 0; }
 .header button, .content button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; border-radius: 4px; padding: 6px; gap: 6px; white-space: normal; }
@@ -29,4 +36,8 @@
 @media (max-width: 768px) {
   .root { bottom: calc(54px + var(--space-4) + env(safe-area-inset-bottom)); }
   .drawer { max-height: calc(100dvh - 55px - 54px - 44px - 2 * var(--space-4) - 2 * var(--space-2) - env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer { transition: none; transform: none; }
+  .loadRail :global(.MuiLinearProgress-bar) { animation: none; }
 }

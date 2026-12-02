@@ -1,0 +1,23 @@
+.modal { width: min(840px, 94vw); height: min(560px, 80dvh); }
+.loadRail { height: 4px; flex: 0 0 4px; }
+.loadRail :global(.MuiLinearProgress-root) { background: var(--background-color-3); }
+.loadRail :global(.MuiLinearProgress-bar) { background: var(--annotation-accent); }
+.loadStatus { min-height: 1.3em; font-size: var(--font-size-sm); color: var(--text-color-secondary); }
+.buttonIcon { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: 0 0 20px; }
+.form { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); min-width: 0; }
+.form > label:first-child, .form > label:has(input[type="file"]), .checks { grid-column: 1 / -1; }
+.checks { display: flex; flex-direction: column; gap: var(--space-2); }
+.checks label { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-size-sm); }
+.content { overflow-wrap: anywhere; min-width: 0; min-height: 0; flex: 1; overflow-y: auto; }
+.content pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--space-2) 0; max-height: 260px; overflow: auto; font-size: var(--font-size-sm); }
+.content dl { margin: 0; }
+.content dt { font-weight: 600; }
+.content dd { margin: 0 0 var(--space-2) var(--space-3); }
+.content ul, .content ol { padding-left: var(--space-5); margin: var(--space-2) 0; }
+.plan, .result, .catalogue { border-top: 1px solid var(--border-color); padding-top: var(--space-3); }
+.plan li, .catalogue li { margin-bottom: var(--space-3); }
+.plan li > span, .catalogue li > span { display: block; color: var(--text-color-secondary); font-size: var(--font-size-sm); }
+.warning { border-left: 2px solid var(--border-color-secondary); padding-left: var(--space-3); }
+.result h4, .catalogue h4 { font-size: var(--font-size-base); margin: var(--space-2) 0; }
+@media (max-width: 600px) { .form { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .loadRail :global(.MuiLinearProgress-bar) { animation: none; } }

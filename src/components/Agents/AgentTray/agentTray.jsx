@@ -3,8 +3,10 @@ import { createPortal } from 'react-dom';
 import CloseIcon from '@mui/icons-material/Close';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import LinearProgress from '@mui/material/LinearProgress';
 import ProjectInspection from '../ProjectInspection/projectInspection';
 import DatasetSummary from '../DatasetSummary/datasetSummary';
+import AgentTasks from '../AgentTasks/agentTasks';
 import { useAgentProject } from '../../../context/agentProjectContext';
 import { useSafeUiIntent } from '../../../context/safeUiIntentContext';
 import { getProjectList } from '../../../util/petitionHandler';
@@ -13,6 +15,7 @@ import Styles from './agentTray.module.css';
 
 const InspectionAction = React.memo(ProjectInspection);
 const SummaryAction = React.memo(DatasetSummary);
+const TaskAction = React.memo(AgentTasks);
 
 function AgentTray() {
   const { project, selectProject } = useAgentProject();
@@ -59,13 +62,14 @@ function AgentTray() {
   const close = () => { setOpen(false); trigger.current?.focus(); };
   const active = Object.values(tasks).filter(task => task?.active).length;
   return createPortal(<div className={Styles.root}>
-    <aside id="agent-drawer" className={Styles.drawer} hidden={!open} aria-labelledby="agent-drawer-title"
+    <aside id="agent-drawer" className={`${Styles.drawer} ${open ? Styles.drawerOpen : ''}`} aria-hidden={!open} inert={open ? undefined : ''} aria-labelledby="agent-drawer-title"
       onKeyDown={event => {
         if (event.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) { event.stopPropagation(); close(); }
       }}>
       <header className={Styles.header}><h2 id="agent-drawer-title">Agent</h2>
         <button ref={closeButton} type="button" onClick={close} aria-label="Close Agent panel" title="Close Agent panel"><CloseIcon fontSize="small" /></button>
       </header>
+      <div className={Styles.loadRail}>{(loading || catalogueLoading) && <LinearProgress aria-label="Loading agent availability" />}</div>
       <div className={Styles.content}>
         <label className={Styles.field}>Project
           <select aria-label="Agent project" value={project?.id || ''} disabled={loading} onChange={event => {
@@ -77,16 +81,16 @@ function AgentTray() {
             {projects.map(item => <option key={item.id} value={String(item.id)}>{item.name || `Project ${item.id}`}</option>)}
           </select>
         </label>
-        {loading && <p role="status">Loading projects...</p>}
+        <div className={Styles.loadStatus} role="status">{loading ? 'Loading projects...' : catalogueLoading ? 'Checking agent availability...' : ''}</div>
         {error && <div role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)} title="Retry loading projects" aria-label="Retry loading projects"><RefreshIcon fontSize="small" /></button></div>}
         {!project && <p>Select a project to view available actions.</p>}
-        {catalogueLoading && <p role="status">Checking agent availability...</p>}
         {catalogueError && <div role="alert">{catalogueError} <button type="button" onClick={() => setAttempt(value => value + 1)} title="Retry agent availability" aria-label="Retry agent availability"><RefreshIcon fontSize="small" /></button></div>}
         {!catalogueLoading && !catalogueError && catalogue && (!catalogue.enabled || !catalogue.actions.some(action => ['inspect-project', 'summarize-dataset'].includes(action.id))) && <p>Agent actions are unavailable.</p>}
-        {scopes.map(scope => <div key={scope.id} hidden={scope.id !== project?.id} className={Styles.actions}>
+        <div className={Styles.actionRegion}>{scopes.map(scope => <div key={scope.id} hidden={scope.id !== project?.id} className={Styles.actions}>
           <InspectionAction projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} actionCatalogue={catalogue} />
           <SummaryAction projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} actionCatalogue={catalogue} />
-        </div>)}
+          <TaskAction projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} enabled={catalogue?.enabled === true} />
+        </div>)}</div>
         <section className={Styles.tasks} aria-label="Agent task activity">
           <h3>Tasks {active > 0 && `(${active} active)`}</h3>
           {!Object.values(tasks).some(Boolean) && <p>No tasks started.</p>}
