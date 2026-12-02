@@ -17,13 +17,15 @@ import { inspectionProjectName } from "../ProjectInspection/inspectionReportData
 import ModalStyles from "../../Alignment/DescriptionModal/descriptionModal.module.css";
 import Styles from "../ProjectInspection/projectInspection.module.css";
 import SummaryStyles from "./datasetSummary.module.css";
+import { useSafeUiIntent } from '../../../context/safeUiIntentContext';
 
 const labels = { RUNNING: "Running", COMPLETED: "Completed", PARTIAL: "Partially completed", FAILED: "Failed", CANCELLED: "Cancelled" };
 const newFilter = () => ({ feature: "", comparison: "EQUAL", values: ["", ""] });
 const comparisonLabels = { EQUAL: "Equals", GREATER: "Greater than", LESS: "Less than", BETWEEN: "Between" };
 const omissionLabels = { SUPPRESSED: "Withheld by node disclosure controls", NOT_RELEASED: "Not released by the node" };
 
-function SummaryReport({ report }) {
+function SummaryReport({ report, projectId, dataset, onShow }) {
+  const navigation = useSafeUiIntent();
   const features = releasedFeatures(report);
   const omissions = Array.isArray(report.omissions) ? report.omissions : [];
   const decisions = Array.isArray(report.decisions) ? report.decisions : [];
@@ -34,7 +36,14 @@ function SummaryReport({ report }) {
       <table className={SummaryStyles.stats}>
         <thead><tr>{["Feature", "Type", "Count", "Min", "Max", "Mean", "Median"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
         <tbody>{features.map((feature, index) => <tr key={`${feature.name}-${index}`}>
-          <th scope="row">{feature.name}</th>
+          <th scope="row">{feature.name}{dataset && navigation && <div>
+            {['discovery', 'alignment'].filter(view => navigation.hasLoadedTarget({ type: 'show-feature', view,
+              target: { projectId, nodeId: dataset.nodeId, fileName: dataset.fileName, featureName: feature.name } })).map(view => <button key={view} type="button" className={Styles.secondaryButton}
+              onClick={() => { if (navigation.requestUiIntent({ type: 'show-feature', view,
+                target: { projectId, nodeId: dataset.nodeId, fileName: dataset.fileName, featureName: feature.name } }, { userRequested: true })) onShow(); }}>
+              Show in {view === 'discovery' ? 'Discovery' : 'Alignment'}
+            </button>)}
+          </div>}</th>
           {["type", "count", "min", "max", "mean", "median"].map(key => <td key={key}>{summaryText(feature[key])}</td>)}
         </tr>)}</tbody>
       </table>
@@ -58,7 +67,7 @@ function SummaryReport({ report }) {
   </section>;
 }
 
-export default function DatasetSummary({ projectId, projectName }) {
+export default function DatasetSummary({ projectId, projectName, onTaskChange, actionCatalogue }) {
   const [available, setAvailable] = useState(false);
   const [open, setOpen] = useState(false);
   const [datasets, setDatasets] = useState([]);
@@ -95,12 +104,16 @@ export default function DatasetSummary({ projectId, projectName }) {
 
   useEffect(() => {
     mounted.current = true;
+    if (actionCatalogue !== undefined) {
+      setAvailable(summaryAvailable(actionCatalogue));
+      return () => { mounted.current = false; };
+    }
     const controller = new AbortController();
     getAgentActions(controller.signal).then(data => {
       if (!controller.signal.aborted) setAvailable(summaryAvailable(data));
     }).catch(() => { /* An unconfirmed catalogue must not expose the action. */ });
     return () => { mounted.current = false; controller.abort(); };
-  }, []);
+  }, [actionCatalogue]);
 
   useEffect(() => {
     if (!open || !available || datasetsLoaded.current) return;
@@ -124,7 +137,7 @@ export default function DatasetSummary({ projectId, projectName }) {
   }, []);
 
   useEffect(() => {
-    if (!open || !run?.id || run.state !== "RUNNING" || expired || pending) return;
+    if (!run?.id || run.state !== "RUNNING" || expired || pending) return;
     const controller = new AbortController();
     setPollError("");
     pollDatasetSummary({ id: run.id, signal: controller.signal, onUpdate: update }).catch(issue => {
@@ -133,7 +146,15 @@ export default function DatasetSummary({ projectId, projectName }) {
       if (issue?.response?.status === 404) setExpired(true);
     });
     return () => controller.abort();
-  }, [open, run?.id, run?.state, expired, pending, pollAttempt, update]);
+  }, [run?.id, run?.state, expired, pending, pollAttempt, update]);
+
+  useEffect(() => {
+    onTaskChange?.(`summary:${projectId}`, run || pending ? {
+      label: 'Summarize dataset', scope: `${displayName}${dataset ? ` / ${dataset.nodeName || dataset.nodeId} / ${dataset.fileName}` : ''}`,
+      active: running || !!pending,
+      status: expired ? 'Expired or unavailable' : pollError ? 'Status unavailable; reopen to retry' : pending ? 'Request pending' : labels[run?.state],
+    } : null);
+  }, [onTaskChange, projectId, displayName, dataset, run, running, pending, expired, pollError]);
 
   useEffect(() => {
     if (!open) return;
@@ -176,7 +197,7 @@ export default function DatasetSummary({ projectId, projectName }) {
     } finally { busy.current = false; if (mounted.current) setPending(""); }
   };
 
-  if (!available || projectId == null || String(projectId).trim() === "") return null;
+  if ((!available && !run) || projectId == null || String(projectId).trim() === "") return null;
   return <>
     <button ref={trigger} type="button" className={Styles.secondaryButton} onClick={() => setOpen(true)}>
       <SummarizeIcon fontSize="small" /> Summarize dataset
@@ -190,6 +211,7 @@ export default function DatasetSummary({ projectId, projectName }) {
         </header>
         <section className={`${ModalStyles.modalContent} ${Styles.content}`}>
           <div className={Styles.scope}><strong>{displayName}</strong><span>Aggregate computation only. Source datasets will not be modified.</span></div>
+          {!available && <p>Dataset summaries are unavailable.</p>}
           {loading && <div role="status">Loading datasets...</div>}
           {listError && <div className={Styles.error} role="alert">{listError}</div>}
           {!loading && !listError && datasets.length === 0 && <p>No datasets are available for this project.</p>}
@@ -217,7 +239,7 @@ export default function DatasetSummary({ projectId, projectName }) {
             {run.state === "FAILED" && <p>The summary failed.</p>}
             {run.state === "CANCELLED" && <p>The summary was cancelled.</p>}
             {run.error && <div className={Styles.error} role="alert">{summaryText(typeof run.error === "object" ? run.error.message : run.error)}</div>}
-            {run.report && <SummaryReport report={run.report} />}
+            {run.report && <SummaryReport report={run.report} projectId={projectId} dataset={dataset} onShow={close} />}
             {run.state === "COMPLETED" && !run.report && <p>No report was returned.</p>}
           </>}
           {overview && features.length > 0 && <fieldset className={SummaryStyles.refine} disabled={locked}>
@@ -257,11 +279,11 @@ export default function DatasetSummary({ projectId, projectName }) {
           }}><RefreshIcon fontSize="small" /> Retry</button>}
           {running ? <button className={Styles.secondaryButton} type="button" disabled={!!pending} onClick={() => execute("cancel")}><StopIcon fontSize="small" /> Cancel summary</button>
             : <>
-              <button className={overview ? Styles.secondaryButton : Styles.primaryButton} type="button" disabled={!dataset || !!pending || loading || !!listError} onClick={() => execute("overview")}>
+              <button className={overview ? Styles.secondaryButton : Styles.primaryButton} type="button" disabled={!available || !dataset || !!pending || loading || !!listError} onClick={() => execute("overview")}>
                 {pending === "overview" ? <CircularProgress size={16} color="inherit" /> : <PlayArrowIcon fontSize="small" />}
                 {overview ? "Run overview again" : "Start aggregate overview"}
               </button>
-              {overview && features.length > 0 && <button className={Styles.primaryButton} type="button" disabled={!!validation || !!pending || loading || !!listError} onClick={() => execute("refine")}>
+              {overview && features.length > 0 && <button className={Styles.primaryButton} type="button" disabled={!available || !!validation || !!pending || loading || !!listError} onClick={() => execute("refine")}>
                 {pending === "refine" ? <CircularProgress size={16} color="inherit" /> : <PlayArrowIcon fontSize="small" />} Start aggregate refinement
               </button>}
             </>}

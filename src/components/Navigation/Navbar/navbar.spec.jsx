@@ -113,6 +113,17 @@ describe("Navbar", () => {
     expect(screen.queryByRole("link", { name: "Discovery" })).toBeNull();
   });
 
+  it("places an authenticated shared Agent control inside the navbar without a page overlay trigger", () => {
+    useAuth.mockReturnValue({ isAuthenticated: true, logout: vi.fn(), capabilities: {}, capsLoaded: true });
+    render(<Navbar agentControl={<button aria-label="Agent">Agent icon</button>} />);
+    expect(screen.getByRole('navigation', { name: 'Main navigation' })).toContainElement(screen.getByRole('button', { name: 'Agent' }));
+  });
+
+  it("does not expose the Agent control before authentication", () => {
+    render(<Navbar agentControl={<button aria-label="Agent">Agent icon</button>} />);
+    expect(screen.queryByRole('button', { name: 'Agent' })).not.toBeInTheDocument();
+  });
+
   it("toggles mobile menu when checkbox clicked", () => {
     render(<Navbar />);
     const checkbox = screen.getByRole("checkbox", { name: "Toggle menu" });

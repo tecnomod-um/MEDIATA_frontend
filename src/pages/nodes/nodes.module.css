@@ -5,23 +5,6 @@
   background-color: var(--background-color-2);
 }
 
-.agentActions {
-  position: absolute;
-  bottom: 16px;
-  left: 16px;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  max-width: calc(100% - 32px);
-}
-
-.agentActions > button {
-  position: static;
-  max-width: 100%;
-  box-shadow: var(--box-shadow-lg);
-}
-
 .fadeIn {
   animation: fadeIn 0.5s ease-in-out;
 }

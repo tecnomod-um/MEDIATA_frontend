@@ -29,3 +29,9 @@ body::-webkit-scrollbar {
     clip: rect(0, 0, 0, 0);
     border: 0;
 }
+/* Agent navigation highlights only registered, user-requested feature targets. */
+[data-agent-highlight="true"] {
+  outline: 3px solid var(--annotation-accent);
+  outline-offset: -3px;
+  scroll-margin-top: 110px;
+}

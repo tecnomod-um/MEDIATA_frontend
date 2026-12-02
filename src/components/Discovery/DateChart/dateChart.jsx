@@ -1,4 +1,5 @@
 import useFeatureSelectionGesture from "../useFeatureSelectionGesture";
+import { useDiscoveryUiTarget } from '../../../context/safeUiIntentContext';
 import React, { useRef, useEffect, useMemo } from "react";
 import { Line } from "react-chartjs-2";
 import "chartjs-adapter-moment";
@@ -12,6 +13,7 @@ ChartJS.register(...registerables);
 // Display for the continuous features' histogram that are a datetype
 function DateChart({ dateData, dateDataKey, showOutliers, onClick, onDoubleClick, isSelected, inOverview, filterDescription }) {
   const chartRef = useRef(null);
+  const uiTarget = useDiscoveryUiTarget(dateData, inOverview, onClick, isSelected);
   const selectionGesture = useFeatureSelectionGesture(onClick, onDoubleClick);
 
   const sortedEntries = useMemo(() =>
@@ -132,6 +134,7 @@ function DateChart({ dateData, dateDataKey, showOutliers, onClick, onDoubleClick
       className={`${DateChartStyles.chartContainer} ${inOverview ? ChartOverviewStyles.overview : ""} ${isSelected ? DateChartStyles.selected : ""
         }`}
       data-feature-selection
+      {...uiTarget}
         {...selectionGesture}
       role="button"
       tabIndex={0}

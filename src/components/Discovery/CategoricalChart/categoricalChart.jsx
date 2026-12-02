@@ -1,4 +1,5 @@
 import useFeatureSelectionGesture from "../useFeatureSelectionGesture";
+import { useDiscoveryUiTarget } from '../../../context/safeUiIntentContext';
 import React, { useRef, useEffect, useMemo } from "react";
 import { Bar } from "react-chartjs-2";
 import chroma from "chroma-js";
@@ -24,6 +25,7 @@ const getCSSVariable = (varName, fallback = '') => {
 const CategoricalChart = React.memo(
   ({ feature, onClick, onDoubleClick, isSelected, inOverview, filterDescription }) => {
     const chartRef = useRef(null);
+    const uiTarget = useDiscoveryUiTarget(feature, inOverview, onClick, isSelected);
     const selectionGesture = useFeatureSelectionGesture(onClick, onDoubleClick);
     const stats = useMemo(() => feature.categoryCountsStatus === "COARSENED"
       ? Object.fromEntries((feature.categoryBins || []).map(bin => [bin.label, bin.count]))
@@ -143,6 +145,7 @@ const CategoricalChart = React.memo(
       <div
         className={containerClasses}
         data-feature-selection
+        {...uiTarget}
         {...selectionGesture}
           role="button"
         aria-pressed={!!isSelected}

@@ -26,7 +26,7 @@ function Timestamp({ label, value }) {
   return <span>{label}: <time dateTime={value}>{Number.isNaN(date.getTime()) ? value : date.toLocaleString()}</time></span>;
 }
 
-export default function ProjectInspection({ projectId, projectName }) {
+export default function ProjectInspection({ projectId, projectName, onTaskChange, actionCatalogue }) {
   const [open, setOpen] = useState(false);
   const [actions, setActions] = useState(null);
   const [actionsError, setActionsError] = useState("");
@@ -55,6 +55,9 @@ export default function ProjectInspection({ projectId, projectName }) {
   }, []);
 
   useEffect(() => {
+    if (actionCatalogue !== undefined) {
+      setActions(actionCatalogue); setActionsLoading(false); setActionsError(''); return;
+    }
     const controller = new AbortController();
     setActionsLoading(true);
     setActionsError("");
@@ -66,12 +69,12 @@ export default function ProjectInspection({ projectId, projectName }) {
       if (!controller.signal.aborted) setActionsLoading(false);
     });
     return () => controller.abort();
-  }, [actionsAttempt]);
+  }, [actionsAttempt, actionCatalogue]);
 
   const id = inspection?.id;
   const state = inspection?.state;
   useEffect(() => {
-    if (!open || !id || state !== "RUNNING" || expired || pending === "cancel") return;
+    if (!id || state !== "RUNNING" || expired || pending === "cancel") return;
     const controller = new AbortController();
     setPollError("");
     pollProjectInspection({ id, signal: controller.signal, onUpdate: setInspection }).catch(error => {
@@ -80,7 +83,14 @@ export default function ProjectInspection({ projectId, projectName }) {
       if (error?.response?.status === 404) setExpired(true);
     });
     return () => controller.abort();
-  }, [open, id, state, expired, pending, pollAttempt]);
+  }, [id, state, expired, pending, pollAttempt]);
+
+  useEffect(() => {
+    onTaskChange?.(`inspection:${projectId}`, inspection || pending ? {
+      label: 'Inspect project', scope: displayName, active: !!pending || (state === 'RUNNING' && !expired),
+      status: expired ? 'Expired or unavailable' : pollError ? 'Status unavailable; reopen to retry' : pending ? 'Request pending' : stateLabels[state],
+    } : null);
+  }, [onTaskChange, projectId, displayName, inspection, pending, state, expired, pollError]);
 
   useEffect(() => {
     if (!open) return;
@@ -134,7 +144,7 @@ export default function ProjectInspection({ projectId, projectName }) {
 
   const available = actions?.enabled && actions.actions.some(action => action.id === "inspect-project");
   if (projectId == null || String(projectId).trim() === "") return null;
-  if (!available && !actionsError && !open) return null;
+  if (!available && !actionsError && !open && !inspection) return null;
 
   return <>
     <button ref={trigger} type="button" className={Styles.projectButton} onClick={() => setOpen(true)}>

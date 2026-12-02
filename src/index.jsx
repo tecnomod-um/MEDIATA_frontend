@@ -12,6 +12,9 @@ import Discovery from "./pages/harmonization/discovery";
 import Alignment from "./pages/harmonization/alignment";
 import SemanticIntegration from "./pages/harmonization/semanticIntegration";
 import HL7FHIR from "./pages/harmonization/hl7FHIR";
+import AgentTray from "./components/Agents/AgentTray/agentTray";
+import { AgentProjectProvider } from "./context/agentProjectContext";
+import { SafeUiIntentProvider } from "./context/safeUiIntentContext";
 
 const Main = lazy(() => import("./pages/main/main"));
 const Login = lazy(() => import("./pages/login/login"));
@@ -22,16 +25,17 @@ const Projects = lazy(() => import("./pages/projects/projects"));
 
 // Application entry point and routing configuration
 const App = () => {
-  const { logout } = useAuth();
+  const { logout, isAuthenticated } = useAuth();
 
   useEffect(() => {
     setupAxiosInterceptors(logout);
   }, [logout]);
 
   return (
-    <>
+    <AgentProjectProvider enabled={isAuthenticated}>
+    <SafeUiIntentProvider enabled={isAuthenticated}>
       <div id="overlay"></div>
-      <Navbar />
+      <Navbar agentControl={isAuthenticated ? <AgentTray /> : null} />
       <Suspense fallback={null}>
         <Routes>
           <Route path="/" element={<Main />} />
@@ -56,7 +60,8 @@ const App = () => {
           </Route>
         </Routes>
       </Suspense>
-    </>
+    </SafeUiIntentProvider>
+    </AgentProjectProvider>
   );
 };
 

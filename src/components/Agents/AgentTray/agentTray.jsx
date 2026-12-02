@@ -1,0 +1,102 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import CloseIcon from '@mui/icons-material/Close';
+import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import ProjectInspection from '../ProjectInspection/projectInspection';
+import DatasetSummary from '../DatasetSummary/datasetSummary';
+import { useAgentProject } from '../../../context/agentProjectContext';
+import { useSafeUiIntent } from '../../../context/safeUiIntentContext';
+import { getProjectList } from '../../../util/petitionHandler';
+import { getAgentActions } from '../../../util/agentInspections';
+import Styles from './agentTray.module.css';
+
+export default function AgentTray() {
+  const { project, selectProject } = useAgentProject();
+  const { offeredIntent, requestUiIntent, status, requestNumber } = useSafeUiIntent();
+  const [open, setOpen] = useState(false);
+  const [projects, setProjects] = useState([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [catalogue, setCatalogue] = useState(null);
+  const [catalogueLoading, setCatalogueLoading] = useState(false);
+  const [catalogueError, setCatalogueError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [scopes, setScopes] = useState([]);
+  const [tasks, setTasks] = useState({});
+  const trigger = useRef(null), closeButton = useRef(null);
+  const reportTask = useCallback((key, task) => setTasks(current => ({ ...current, [key]: task })), []);
+  useEffect(() => {
+    if (open && project) setScopes(current => current.some(item => item.id === project.id)
+      ? current.map(item => item.id === project.id ? project : item) : [...current, project]);
+  }, [open, project?.id, project?.name]);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    const controller = new AbortController();
+    setLoading(true); setError('');
+    setCatalogueLoading(true); setCatalogueError('');
+    getProjectList().then(data => { if (alive) setProjects(Array.isArray(data) ? data : []); })
+      .catch(() => { if (alive) setError('Projects could not be loaded.'); })
+      .finally(() => { if (alive) setLoading(false); });
+    getAgentActions(controller.signal).then(data => { if (alive) setCatalogue(data); })
+      .catch(() => { if (alive) { setCatalogue(null); setCatalogueError('Agent availability could not be loaded.'); } })
+      .finally(() => { if (alive) setCatalogueLoading(false); });
+    return () => { alive = false; controller.abort(); };
+  }, [open, attempt]);
+  useEffect(() => { if (open) closeButton.current?.focus(); }, [open]);
+  useEffect(() => { if (requestNumber) setOpen(false); }, [requestNumber]);
+  const close = () => { setOpen(false); trigger.current?.focus(); };
+  const active = Object.values(tasks).filter(task => task?.active).length;
+  return <div className={Styles.root}>
+    <button ref={trigger} className={Styles.tab} type="button" aria-label="Agent" aria-expanded={open} aria-controls="agent-drawer"
+      onClick={() => open ? close() : setOpen(true)} title="Agent tasks">
+      <SmartToyOutlinedIcon fontSize="small" />{active > 0 && <span className={Styles.dot} aria-label={`${active} active tasks`} />}
+    </button>
+    <aside id="agent-drawer" className={Styles.drawer} hidden={!open} aria-labelledby="agent-drawer-title"
+      onKeyDown={event => {
+        if (event.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) { event.stopPropagation(); close(); }
+      }}>
+      <header className={Styles.header}><h2 id="agent-drawer-title">Agent</h2>
+        <button ref={closeButton} type="button" onClick={close} aria-label="Close Agent panel" title="Close Agent panel"><CloseIcon fontSize="small" /></button>
+      </header>
+      <div className={Styles.content}>
+        <label className={Styles.field}>Project
+          <select aria-label="Agent project" value={project?.id || ''} disabled={loading} onChange={event => {
+            const next = projects.find(item => String(item.id) === event.target.value);
+            if (next) selectProject({ id: String(next.id), name: next.name });
+          }}>
+            <option value="">Select a project</option>
+            {project && !projects.some(item => String(item.id) === project.id) && <option value={project.id}>{project.name}</option>}
+            {projects.map(item => <option key={item.id} value={String(item.id)}>{item.name || `Project ${item.id}`}</option>)}
+          </select>
+        </label>
+        {loading && <p role="status">Loading projects...</p>}
+        {error && <div role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)} title="Retry loading projects" aria-label="Retry loading projects"><RefreshIcon fontSize="small" /></button></div>}
+        {!project && <p>Select a project to view available actions.</p>}
+        {catalogueLoading && <p role="status">Checking agent availability...</p>}
+        {catalogueError && <div role="alert">{catalogueError} <button type="button" onClick={() => setAttempt(value => value + 1)} title="Retry agent availability" aria-label="Retry agent availability"><RefreshIcon fontSize="small" /></button></div>}
+        {!catalogueLoading && !catalogueError && catalogue && (!catalogue.enabled || !catalogue.actions.some(action => ['inspect-project', 'summarize-dataset'].includes(action.id))) && <p>Agent actions are unavailable.</p>}
+        {scopes.map(scope => <div key={scope.id} hidden={scope.id !== project?.id} className={Styles.actions}>
+          <ProjectInspection projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} actionCatalogue={catalogue} />
+          <DatasetSummary projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} actionCatalogue={catalogue} />
+        </div>)}
+        <section className={Styles.tasks} aria-label="Agent task activity">
+          <h3>Tasks {active > 0 && `(${active} active)`}</h3>
+          {!Object.values(tasks).some(Boolean) && <p>No tasks started.</p>}
+          <ul>{Object.entries(tasks).filter(([, task]) => task).map(([key, task]) => <li key={key}>
+            <strong>{task.label}</strong><span>{task.scope}</span><span>{task.status}</span>
+          </li>)}</ul>
+        </section>
+        {offeredIntent && <section className={Styles.tasks} aria-label="Feature navigation">
+          <p>{offeredIntent.target.fileName} / {offeredIntent.target.featureName}</p>
+          <button type="button" onClick={() => {
+            if (requestUiIntent(offeredIntent, { userRequested: true })) close();
+          }}>Show in {offeredIntent.view === 'discovery' ? 'Discovery' : 'Alignment'}</button>
+        </section>}
+      </div>
+    </aside>
+    {status && <div className={Styles.status} role="status" aria-live="polite">{status}
+      <button type="button" onClick={() => setOpen(true)}>Agent</button>
+    </div>}
+  </div>;
+}

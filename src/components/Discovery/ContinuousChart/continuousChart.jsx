@@ -1,4 +1,5 @@
 import useFeatureSelectionGesture from "../useFeatureSelectionGesture";
+import { useDiscoveryUiTarget } from '../../../context/safeUiIntentContext';
 import React, { useRef, useEffect, useMemo } from "react";
 import { Bar } from "react-chartjs-2";
 import ContinuousChartStyles from "./continuousChart.module.css";
@@ -13,6 +14,7 @@ ChartJS.register(...registerables);
 const ContinuousChart = React.memo(
   ({ feature, showOutliers, onClick, onDoubleClick, isSelected, inOverview, filterDescription }) => {
     const chartRef = useRef(null);
+    const uiTarget = useDiscoveryUiTarget(feature, inOverview, onClick, isSelected);
     const selectionGesture = useFeatureSelectionGesture(onClick, onDoubleClick);
     const histogram = feature.histogram;
     const binRanges = useMemo(() => feature.binRanges || [], [feature.binRanges]);
@@ -99,6 +101,7 @@ const ContinuousChart = React.memo(
         className={`${ContinuousChartStyles.chartContainer} ${inOverview ? ChartOverviewStyles.overview : ""
           } ${isSelected ? ContinuousChartStyles.selected : ""}`}
         data-feature-selection
+        {...uiTarget}
         {...selectionGesture}
           role="button"
         aria-pressed={!!isSelected}

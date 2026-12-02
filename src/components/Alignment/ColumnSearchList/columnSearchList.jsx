@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useCallback, useRef } from "react";
+import { useSafeUiTarget } from '../../../context/safeUiIntentContext';
 import LocalOfferOutlinedIcon from "@mui/icons-material/LocalOfferOutlined";
 import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
 import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
@@ -24,6 +25,9 @@ const SourceColumnItem = React.memo(function SourceColumnItem({
   handleDragStart,
 }) {
   const annotationButtonRef = useRef(null);
+  const uiTarget = useSafeUiTarget('alignment', {
+    nodeId: column.nodeId, fileName: column.fileName, featureName: column.column,
+  });
   const primaryAnnotation = parseTerminology(column.terminology);
   const isAnnotated = Boolean(primaryAnnotation.label);
   const hasSctid = Boolean(primaryAnnotation.code);
@@ -41,6 +45,7 @@ const SourceColumnItem = React.memo(function SourceColumnItem({
       onDragStart={(event) => handleDragStart(event, column)}
       role="listitem"
       data-column-key={columnReferenceKey(column)}
+      {...uiTarget}
       style={{ "--file-accent": column.color || "transparent" }}
     >
       <button

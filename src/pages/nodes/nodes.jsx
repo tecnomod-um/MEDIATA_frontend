@@ -11,8 +11,7 @@ import JoinedNodesDisplay from "../../components/Nodes/JoinedNodesDisplay/joined
 import SchemaTray from "../../components/Common/SchemaTray/schemaTray";
 import { lightenColor } from "../../util/colors";
 import { storeNodeRoutingEntry } from "../../util/nodeAxiosSetup";
-import ProjectInspection from "../../components/Agents/ProjectInspection/projectInspection";
-import DatasetSummary from "../../components/Agents/DatasetSummary/datasetSummary";
+import { useAgentProject } from "../../context/agentProjectContext";
 
 function buildFairDataPointUrl(node) {
   const baseUrl = node?.serviceUrl || node?.ip;
@@ -45,7 +44,8 @@ const Nodes = () => {
 
   const navigate = useNavigate();
   const location = useLocation();
-  const projectId = location.state?.projectId;
+  const agentProject = useAgentProject();
+  const projectId = agentProject?.project?.id ?? location.state?.projectId;
 
   useEffect(() => {
     const fetchNodes = async () => {
@@ -231,10 +231,6 @@ const Nodes = () => {
         onNodeClick={handleNodeClick}
         onJoinNodesDoubleClick={handleJoinNodesDoubleClick}
       />
-      {projectId != null && <div className={NodesStyles.agentActions} key={projectId}>
-        <ProjectInspection projectId={projectId} projectName={location.state?.projectName || location.state?.selectedProject?.name} />
-        <DatasetSummary projectId={projectId} projectName={location.state?.projectName || location.state?.selectedProject?.name} />
-      </div>}
       <MetadataDisplay
         isOpen={showMetadataModal}
         metadata={metadata}
