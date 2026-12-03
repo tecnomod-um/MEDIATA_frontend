@@ -39,6 +39,9 @@ import {
   buildOneHotDraft as buildOneHotDraftUtil,
 } from "./alignmentUtils";
 import { attachTerminologyToSuggestionSources } from "./suggestionTerminology";
+import { useAgentAlignment } from '../../context/agentAlignmentContext';
+import { useAgentProjectScope } from '../../context/agentProjectContext';
+import { alignmentRevision, applyAlignmentChange, runAlignmentProcessing } from '../../util/agentAlignment';
 
 function PanelWrapper({ isMobile, panel, activeMobilePanel, styles, children }) {
   if (!isMobile) return children;
@@ -130,6 +133,14 @@ function reconcileLoadedMappingsWithColumnsData(mappings, columnsData) {
 function Alignment() {
   const location = useLocation();
   const { selectedNodes } = useNode();
+  const agentAlignment = useAgentAlignment();
+  const agentScope = useAgentProjectScope();
+  const loadedAgentScope = useRef(agentScope);
+  // Bind an unscoped workspace once; later project choices must not relabel its loaded data.
+  if (!loadedAgentScope.current?.projectId && agentScope?.projectId) loadedAgentScope.current = agentScope;
+  const [agentExecution, setAgentExecution] = useState(false);
+  const agentHandoffRef = useRef(false);
+  const agentWorkspaceRef = useRef(null);
 
   const [elementFileList, setElementFileList] = useState([]);
   const [columnsData, setColumnsData] = useState([]);
@@ -488,6 +499,12 @@ function Alignment() {
 
   const handleProcessMappings = async (selectedDatasets, currentMappings, cleanOpts) => {
     setProcessingStatus("processing");
+    const jobs = [];
+    const processingSession = localStorage.getItem('jwtToken');
+    const requireProcessingSession = () => {
+      if (agentExecution && localStorage.getItem('jwtToken') !== processingSession)
+        throw new Error('Session changed. No further processing was started; submitted jobs may continue.');
+    };
 
     try {
       const nodeFileMappings = {};
@@ -509,8 +526,6 @@ function Alignment() {
         totalTargetDatasets += datasets.length;
       }
 
-      const jobs = [];
-
       const mappingSpec = buildMappingSpec({
         mappings: currentMappings,
         schema,
@@ -518,6 +533,7 @@ function Alignment() {
       });
 
       for (const node of selectedNodes) {
+        requireProcessingSession();
         const fileMappingsForNode = nodeFileMappings[node.nodeId];
         if (!fileMappingsForNode || Object.keys(fileMappingsForNode).length === 0) continue;
 
@@ -529,7 +545,10 @@ function Alignment() {
           cleaningOptions: cleanOpts,
         };
 
-        const start = await setParseConfigs(payload);
+        const start = agentExecution
+          ? await runAlignmentProcessing(loadedAgentScope.current.projectId, node.nodeId, payload,
+            plan => agentAlignment?.report({ ...plan, nodeName: node.name }))
+          : await setParseConfigs(payload);
 
         if (start?.status !== 202 || !start?.data?.jobId) {
           throw new Error(
@@ -540,6 +559,7 @@ function Alignment() {
         jobs.push({
           node,
           jobId: start.data.jobId,
+          agentPlan: start.agentPlan,
         });
       }
 
@@ -570,15 +590,17 @@ function Alignment() {
         return Math.round(total / values.length);
       };
 
-      for (const { node, jobId } of jobs) {
+      for (const { node, jobId, agentPlan } of jobs) {
         let finished = false;
 
         while (!finished) {
+          requireProcessingSession();
           updateNodeAxiosBaseURL(node.serviceUrl);
 
           const st = await getParseConfigsStatus(jobId);
           const pct = Math.max(0, Math.min(100, Number(st?.percent) || 0));
           const state = String(st?.state || "").toUpperCase();
+          if (agentPlan) agentAlignment.report({ ...agentPlan, nodeName: node.name, nodeState: state, nodePercent: pct });
 
           let progressMessage = `Processing on ${node.name || node.nodeId}`;
           if (state === "DONE") {
@@ -594,7 +616,7 @@ function Alignment() {
 
           showOrUpdateParseToast(progressMessage, computeOverallPercent());
 
-          if (state === "ERROR") {
+          if (state === "ERROR" || state === "FAILED" || state === "CANCELLED") {
             throw new Error(st?.message || `Processing failed on ${node.name || node.nodeId}`);
           }
 
@@ -603,6 +625,7 @@ function Alignment() {
             let attempts = 0;
 
             while (attempts < 10) {
+              requireProcessingSession();
               updateNodeAxiosBaseURL(node.serviceUrl);
               res = await getParseConfigsResult(jobId);
 
@@ -644,6 +667,9 @@ function Alignment() {
       return { ok: true };
     } catch (error) {
       console.error("Error processing mappings:", error);
+      if (agentExecution) jobs.forEach(({ agentPlan, node }) => {
+        if (agentPlan) agentAlignment?.report({ ...agentPlan, nodeName: node.name, nodeState: 'UNKNOWN' });
+      });
       closeParseToast();
       setProcessingStatus("error");
       toast.error(error?.message || "Error processing files.");
@@ -1080,7 +1106,9 @@ function Alignment() {
     const currentIds = new Set(mappings.flatMap((mappingObj) =>
       Object.entries(mappingObj).map(([key, mapping]) => mappingIdentity(key, mapping))
     ));
-    return deletedItems.filter((item) => item.type === "all"
+    return deletedItems.filter((item) => item.type === 'agent'
+      ? JSON.stringify(mappings) === item.after
+      : item.type === "all"
       ? item.mappings.some((mappingObj) => Object.entries(mappingObj).some(([key, mapping]) =>
         !currentIds.has(mappingIdentity(key, mapping))))
       : !currentIds.has(mappingIdentity(item.key, item.mapping)));
@@ -1089,7 +1117,11 @@ function Alignment() {
   const handleUndoDelete = useCallback(() => {
     const lastDeletedItem = undoableDeletedItems[undoableDeletedItems.length - 1];
     if (!lastDeletedItem) return;
-    if (lastDeletedItem.type === "all") {
+    if (lastDeletedItem.type === 'agent') {
+      setMappings(lastDeletedItem.before);
+      setSchema(lastDeletedItem.schema);
+      handleClearMappingEditor();
+    } else if (lastDeletedItem.type === "all") {
       setMappings((previous) => {
         const currentIds = new Set(previous.flatMap((mappingObj) =>
           Object.entries(mappingObj).map(([key, mapping]) => mappingIdentity(key, mapping))
@@ -1112,7 +1144,7 @@ function Alignment() {
       });
     }
     setDeletedItems((previous) => previous.filter((item) => item !== lastDeletedItem));
-  }, [undoableDeletedItems]);
+  }, [undoableDeletedItems, handleClearMappingEditor]);
 
   const handleClearAllMappings = useCallback(() => {
     const count = mappings.reduce((total, mappingObj) => total + Object.keys(mappingObj).length, 0);
@@ -1143,7 +1175,7 @@ function Alignment() {
     (async function loadSchema() {
       try {
         const result = await fetchSchemaFromBackend();
-        if (result && result.schema) setSchema(result.schema);
+        if (!agentHandoffRef.current && result && result.schema) setSchema(result.schema);
       } catch (err) {
         console.error("Failed to fetch schema from backend in Mappings:", err);
       }
@@ -1409,7 +1441,7 @@ function Alignment() {
     [columnsData, mappings]
   );
 
-  const handleOpenFileMapper = useCallback(() => setIsFileMapperOpen(true), []);
+  const handleOpenFileMapper = useCallback(() => { setAgentExecution(false); setIsFileMapperOpen(true); }, []);
   const handleSchemaChange = useCallback((newSchema) => setSchema(newSchema), []);
 
   const handleDragStart = useCallback((e, column) => {
@@ -1495,9 +1527,50 @@ function Alignment() {
   const restoreDefaults = useStableEvent(handleRestoreDefaults);
   const selectMapping = useStableEvent(handleSelectMapping);
 
+  agentWorkspaceRef.current = {
+    projectId: loadedAgentScope.current?.projectId, columnsData, mappings, schema, temporaryGroups, loadedDraft,
+    processing: processingStatus === 'processing' || isGenerateMetadataLoading,
+  };
+  const registerAgentAlignment = agentAlignment?.register;
+  useEffect(() => {
+    const projectId = loadedAgentScope.current?.projectId;
+    if (!registerAgentAlignment || !projectId) return;
+    return registerAgentAlignment({ projectId,
+      snapshot: () => {
+        const current = agentWorkspaceRef.current;
+        return JSON.parse(JSON.stringify({ projectId, baseline: alignmentRevision(current), schema: current.schema,
+          elementFiles: attachTerminologyToSuggestionSources(current.columnsData, current.mappings) }));
+      },
+      apply: change => {
+        const current = agentWorkspaceRef.current;
+        const result = applyAlignmentChange(current, change);
+        const fileKeys = [...new Set(result.columnsData.map(column => JSON.stringify([column.nodeId, column.fileName])))];
+        const colors = generateDistinctColors(fileKeys.length);
+        const colored = result.columnsData.map(column => column.color ? column : { ...column,
+          color: colors[fileKeys.indexOf(JSON.stringify([column.nodeId, column.fileName]))] });
+        agentHandoffRef.current = true;
+        setDeletedItems(previous => [...previous, { type: 'agent', before: current.mappings, schema: current.schema,
+          after: JSON.stringify(result.mappings) }]);
+        setColumnsData(colored); setMappings(result.mappings); setSchema(result.schema);
+        // Update the bridge synchronously so a second click cannot apply the same baseline twice.
+        agentWorkspaceRef.current = { ...current, columnsData: colored, mappings: result.mappings, schema: result.schema };
+        setActiveMobilePanel('hierarchy');
+        toast.success(`${result.appliedCount} suggested mappings loaded. Datasets are unchanged.`);
+        return result;
+      },
+      reviewProcessing: () => {
+        const current = agentWorkspaceRef.current;
+        if (current.processing || !current.mappings.length) throw new Error('Load mappings and finish current processing first.');
+        if (current.temporaryGroups.length || current.loadedDraft) throw new Error('Save or clear the current mapping edit first.');
+        setAgentExecution(true); setIsFileMapperOpen(true);
+      },
+    });
+  }, [registerAgentAlignment, agentScope?.projectId]);
+
   return (
     <div className={AlignmentStyles.pageContainer}>
       <FileMapperModal
+        agentMode={agentExecution}
         isOpen={isFileMapperOpen}
         closeModal={() => {
           if (processingStatus === "processing") return;

@@ -4,6 +4,7 @@ const requestConfig = signal => ({ signal, preserveSessionOnForbidden: true,
   headers: { 'Kerberos-TGT': localStorage.getItem('kerberosTGT') || '' } });
 const states = new Set(['AWAITING_CONFIRMATION', 'RUNNING', 'SUBMITTED', 'COMPLETED', 'FAILED', 'CANCELLED']);
 export const taskDefinitions = [
+  { id: 'alignment', label: 'Suggest mappings for loaded Alignment', group: 'Mapping', tool: 'mappings.suggest', workspace: true },
   { id: 'files', label: 'Browse node datasets', group: 'Discovery', tool: 'node_files.list', node: true },
   { id: 'variables', label: 'Inspect dataset variables', group: 'Discovery', tool: 'datasets.extract_elements', node: true, file: true },
   { id: 'snomed', label: 'Find SNOMED CT concepts', group: 'Terminology', tool: 'terminology.search_snomed', query: true },
@@ -37,7 +38,7 @@ export function taskFollowUp(plan) {
   return null;
 }
 
-export function buildTaskPlan({ definition, projectId, nodeId, fileName, query, document, cleaning, jobId, jobKind, globalScope = false }) {
+export function buildTaskPlan({ definition, projectId, nodeId, fileName, query, document, cleaning, jobId, jobKind, globalScope = false, workspace }) {
   if (!definition || !projectId) throw new Error('Select a task and project.');
   if (definition.id === 'custom') {
     if (!document || Object.keys(document).some(key => key !== 'steps') || !Array.isArray(document.steps)
@@ -52,6 +53,9 @@ export function buildTaskPlan({ definition, projectId, nodeId, fileName, query, 
   const node = { nodeId, projectId };
   let input;
   switch (definition.id) {
+    case 'alignment':
+      if (!workspace?.elementFiles?.length || workspace.projectId !== projectId) throw new Error('Load source variables in Alignment first.');
+      input = { elementFiles: workspace.elementFiles, ...(workspace.schema ? { schema: typeof workspace.schema === 'string' ? workspace.schema : JSON.stringify(workspace.schema) } : {}) }; break;
     case 'files': input = { node, category: 'DATASETS' }; break;
     case 'variables': input = { node, fileNames: [fileName] }; break;
     case 'snomed': case 'ontology':

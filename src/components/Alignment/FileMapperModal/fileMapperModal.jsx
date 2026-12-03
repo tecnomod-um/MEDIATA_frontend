@@ -19,6 +19,7 @@ const FileMapperModal = ({
   columnsData,
   nodes = [],
   onSend,
+  agentMode = false,
 }) => {
   const navigate = useNavigate();
   const popoverRef = useRef(null);
@@ -323,6 +324,7 @@ const FileMapperModal = ({
         </header>
 
         <section className={FileMapperModalStyles.modalContent}>
+          {agentMode && <p role="note">Confirm the datasets below. The harmonization specialist will apply the current mapping rules at those nodes. Submitted jobs may continue if you close the agent panel.</p>}
           {processedFiles.length === 0 ? (
             <p style={{ textAlign: 'center', marginBottom: '1rem' }}>
               No processed element files found.
@@ -404,7 +406,7 @@ const FileMapperModal = ({
               {isSending ? (
                 <div className={FileMapperModalStyles.loader} />
               ) : (
-                'Apply'
+                agentMode ? 'Confirm and process' : 'Apply'
               )}
             </button>
 

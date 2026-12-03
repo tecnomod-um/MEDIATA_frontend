@@ -138,7 +138,7 @@ function MappingsResult({ mappings, columnsData, deletedItems, missingDefaultCou
 
   const hasMappings = mappings.some((mapping) => Object.keys(mapping).length > 0);
   const undoItem = deletedItems[deletedItems.length - 1];
-  const restoreLabel = undoItem?.type === "all" ? `Restore ${undoItem.count} mappings` : `Restore ${undoItem?.key}`;
+  const restoreLabel = undoItem?.type === 'agent' ? 'Undo suggested mappings' : undoItem?.type === "all" ? `Restore ${undoItem.count} mappings` : `Restore ${undoItem?.key}`;
   const confirmClearMappings = () => {
     onClearMappings?.();
     setSearchTerm("");

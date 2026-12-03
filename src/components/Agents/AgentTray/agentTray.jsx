@@ -9,6 +9,10 @@ import DatasetSummary from '../DatasetSummary/datasetSummary';
 import AgentTasks from '../AgentTasks/agentTasks';
 import PlatformHelp from '../PlatformHelp/platformHelp';
 import AgentProgress from '../AgentProgress/agentProgress';
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
+import { useAgentAlignment, useAgentAlignmentActivity } from '../../../context/agentAlignmentContext';
+import { cancelTask } from '../../../util/agentTasks';
+import { checkAlignmentProcessing } from '../../../util/agentAlignment';
 import { useAgentProject } from '../../../context/agentProjectContext';
 import { useSafeUiIntent } from '../../../context/safeUiIntentContext';
 import { useAgentDockPosition } from '../../../context/agentDockContext';
@@ -22,6 +26,10 @@ const TaskAction = React.memo(AgentTasks);
 const HelpAction = React.memo(PlatformHelp);
 
 function AgentTray() {
+  const alignment = useAgentAlignment();
+  const alignmentFeedback = useAgentAlignmentActivity();
+  const [alignmentError, setAlignmentError] = useState('');
+  const [alignmentRefreshing, setAlignmentRefreshing] = useState('');
   const dockPosition = useAgentDockPosition();
   const { project, selectProject } = useAgentProject();
   const { offeredIntent, requestUiIntent, status } = useSafeUiIntent();
@@ -36,6 +44,7 @@ function AgentTray() {
   const [scopes, setScopes] = useState([]);
   const [tasks, setTasks] = useState({});
   const trigger = useRef(null), closeButton = useRef(null);
+  useEffect(() => { if (alignmentFeedback?.viewRequest) setOpen(false); }, [alignmentFeedback?.viewRequest]);
   const reportTask = useCallback((key, task) => setTasks(current => {
     const previous = current[key];
     if (previous === task || (!previous && !task)
@@ -65,7 +74,9 @@ function AgentTray() {
   }, [open, attempt]);
   useEffect(() => { if (open) closeButton.current?.focus(); }, [open]);
   const close = () => { setOpen(false); trigger.current?.focus(); };
-  const active = Object.values(tasks).filter(task => task?.active).length;
+  const alignmentRuns = Object.values(alignmentFeedback?.activity || {});
+  const active = Object.values(tasks).filter(task => task?.active).length
+    + alignmentRuns.filter(plan => plan.state === 'RUNNING' || (plan.state === 'SUBMITTED' && !['DONE','FAILED','ERROR','CANCELLED','UNKNOWN'].includes(plan.nodeState))).length;
   return createPortal(<div className={Styles.root} style={dockPosition || undefined}>
     <aside id="agent-drawer" className={`${Styles.drawer} ${open ? Styles.drawerOpen : ''}`} aria-hidden={!open} inert={open ? undefined : ''} aria-labelledby="agent-drawer-title"
       onKeyDown={event => {
@@ -96,10 +107,32 @@ function AgentTray() {
           <InspectionAction projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} actionCatalogue={catalogue} />
           <SummaryAction projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} actionCatalogue={catalogue} />
           <TaskAction projectId={scope.id} projectName={scope.name} onTaskChange={reportTask} enabled={catalogue?.enabled === true} />
+          {catalogue?.enabled && alignment?.workspaceProject === scope.id && <button type="button" onClick={() => {
+            try { alignment.process(scope.id); setAlignmentError(''); } catch (issue) { setAlignmentError(issue.message); }
+          }}><PlayArrowIcon fontSize="small" />Review datasets and run</button>}
         </div>)}</div>
+        {alignmentError && <p role="alert">{alignmentError}</p>}
+        {alignmentFeedback?.status && <p className={Styles.status} role="status">{alignmentFeedback.status}</p>}
         <section className={Styles.tasks} aria-label="Agent task activity">
           <h3>Tasks {active > 0 && `(${active} active)`}</h3>
-          {!Object.values(tasks).some(Boolean) && <p>No tasks started.</p>}
+          {!Object.values(tasks).some(Boolean) && !alignmentRuns.length && <p>No tasks started.</p>}
+          {alignmentRuns.map(plan => <div key={plan.id}>
+            <strong>Process reviewed alignment</strong>
+            {plan.nodeName && <span>{plan.nodeName}</span>}
+            <p>{plan.nodeState === 'DONE' ? 'Node processing completed' : plan.nodeState === 'UNKNOWN' || plan.state === 'UNKNOWN' ? 'Status unavailable; verify before retrying' : plan.nodeState ? `Node processing: ${plan.nodeState.toLowerCase()}` : plan.state === 'SUBMITTED' ? 'Processing at node' : plan.state === 'AWAITING_CONFIRMATION' ? 'Preparing approved processing' : plan.state.toLowerCase()}</p>
+            <div className={Styles.loadRail}>{['RUNNING','QUEUED','PENDING'].includes(plan.nodeState) && <LinearProgress variant="determinate" value={Math.max(0, Math.min(100, Number(plan.nodePercent) || 0))} aria-label="Node processing progress" />}</div>
+            <AgentProgress progress={plan.progress} state={plan.nodeState === 'DONE' ? 'COMPLETED' : plan.state} compact />
+            {['UNKNOWN','RUNNING','SUBMITTED'].includes(plan.state) && <button type="button" disabled={!!alignmentRefreshing} onClick={async () => {
+              setAlignmentRefreshing(plan.id);
+              try { alignment.report(await checkAlignmentProcessing(plan)); setAlignmentError(''); } catch { setAlignmentError('Status could not be refreshed. Do not resubmit until the outcome is confirmed.'); }
+              finally { setAlignmentRefreshing(''); }
+            }}>Refresh processing status</button>}
+            {plan.needsReview && plan.state === 'AWAITING_CONFIRMATION' && <button type="button" disabled={!!alignmentRefreshing} onClick={async () => {
+              setAlignmentRefreshing(plan.id);
+              try { alignment.report(await cancelTask(plan.id)); setAlignmentError(''); } catch { setAlignmentError('The pending plan could not be discarded. Refresh its status.'); }
+              finally { setAlignmentRefreshing(''); }
+            }}>Discard pending processing plan</button>}
+          </div>)}
           <ul>{Object.entries(tasks).filter(([, task]) => task).map(([key, task]) => <li key={key}>
             <strong>{task.label}</strong><span>{task.scope}</span><span>{task.status}</span>
             {task.progress && <AgentProgress progress={task.progress} state={task.state} compact />}

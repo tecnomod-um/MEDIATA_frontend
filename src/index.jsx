@@ -16,6 +16,7 @@ import AgentTray from "./components/Agents/AgentTray/agentTray";
 import { AgentProjectProvider } from "./context/agentProjectContext";
 import { SafeUiIntentProvider } from "./context/safeUiIntentContext";
 import { AgentDockProvider } from "./context/agentDockContext";
+import { AgentAlignmentProvider } from './context/agentAlignmentContext';
 
 const Main = lazy(() => import("./pages/main/main"));
 const Login = lazy(() => import("./pages/login/login"));
@@ -35,6 +36,7 @@ const App = () => {
 
   return (
     <AgentProjectProvider enabled={isAuthenticated}>
+    <AgentAlignmentProvider enabled={showAgents}>
     <SafeUiIntentProvider enabled={isAuthenticated}>
     <AgentDockProvider enabled={showAgents}>
       <div id="overlay"></div>
@@ -66,6 +68,7 @@ const App = () => {
       </Suspense>
     </AgentDockProvider>
     </SafeUiIntentProvider>
+    </AgentAlignmentProvider>
     </AgentProjectProvider>
   );
 };

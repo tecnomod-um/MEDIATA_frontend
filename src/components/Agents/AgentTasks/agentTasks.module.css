@@ -1,4 +1,5 @@
 .modal { width: min(840px, 94vw); height: min(560px, 80dvh); }
+.contextRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .loadRail { height: 4px; flex: 0 0 4px; }
 .loadRail :global(.MuiLinearProgress-root) { background: var(--background-color-3); }
 .loadRail :global(.MuiLinearProgress-bar) { background: var(--annotation-accent); }

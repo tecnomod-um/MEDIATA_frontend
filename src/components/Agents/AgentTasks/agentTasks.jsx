@@ -13,6 +13,8 @@ import Shared from '../ProjectInspection/projectInspection.module.css';
 import Fields from '../DatasetSummary/datasetSummary.module.css';
 import Styles from './agentTasks.module.css';
 import AgentProgress from '../AgentProgress/agentProgress';
+import AlignmentDraftReview from '../AlignmentDraftReview/alignmentDraftReview';
+import { useAgentAlignment } from '../../../context/agentAlignmentContext';
 import { taskDefinitions, toolLabel, effectLabel, taskFollowUp, buildTaskPlan, getTaskCapabilities, getTaskNodes, getTaskFiles,
   proposeTask, runTask, getTask, cancelTask, taskError } from '../../../util/agentTasks';
 
@@ -26,7 +28,9 @@ function ResultValue({ value, depth = 0, technical = false }) {
   if (Array.isArray(value)) return value.length ? <><ul>{value.slice(0, 30).map((item, index) => <li key={index}><ResultValue value={item} depth={depth + 1} technical={technical} /></li>)}</ul>{value.length > 30 && <p>{value.length - 30} more entries in the downloaded result.</p>}</> : <span>No entries</span>;
   return <dl>{Object.entries(value).filter(([key]) => technical || !['jobId', 'iri', 'createdAtMs', 'lastModifiedAtMs', '@context'].includes(key)).slice(0, 30).map(([key, item]) => <div key={key}><dt>{key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ')}</dt><dd><ResultValue value={item} depth={depth + 1} technical={technical} /></dd></div>)}</dl>;
 }
-function TaskResult({ step, technical }) {
+function TaskResult({ step, technical, plan, baseline, onShow }) {
+  if (['mappings.suggest', 'mappings.draft_from_datasets'].includes(step.tool))
+    return <AlignmentDraftReview key={`${plan.id}:${step.index}`} plan={plan} step={step} baseline={baseline} onShow={onShow} />;
   if (!technical && step.tool === 'provenance.export') {
     const graph = step.result?.document?.['@graph'];
     return <p>{Array.isArray(graph) ? `${graph.length} lineage entries returned.` : 'Project provenance returned.'} The full document is available in the download.</p>;
@@ -40,6 +44,8 @@ function TaskResult({ step, technical }) {
 }
 
 export default function AgentTasks({ projectId, projectName, onTaskChange, enabled }) {
+  const alignment = useAgentAlignment();
+  const draftBaseline = useRef(null);
   const [open, setOpen] = useState(false), [action, setAction] = useState('files');
   const [capabilities, setCapabilities] = useState(null), [nodes, setNodes] = useState([]), [files, setFiles] = useState([]);
   const [nodeId, setNodeId] = useState(''), [fileName, setFileName] = useState(''), [query, setQuery] = useState('');
@@ -60,6 +66,9 @@ export default function AgentTasks({ projectId, projectName, onTaskChange, enabl
   const taskAvailable = definition.id === 'custom' ? capabilities?.enabled === true : descriptor?.enabled === true;
   const planAvailable = plan?.steps.every(step => descriptors.some(tool => tool.name === step.tool && tool.contractVersion === step.version && tool.enabled));
   const running = plan?.state === 'RUNNING';
+  const completedDrafts = plan?.state === 'COMPLETED' ? (plan.report?.steps || []).filter(step =>
+    !step.error && ['mappings.suggest', 'mappings.draft_from_datasets'].includes(step.tool)) : [];
+  const reviewingAlignment = completedDrafts.length > 0;
   const progressSequence = plan?.progress?.events?.[plan.progress.events.length - 1]?.sequence ?? -1;
   const close = useCallback(() => setOpen(false), []);
   useEffect(() => { if (!capabilities?.administrator) setGlobalScope(false); }, [capabilities?.administrator]);
@@ -126,7 +135,15 @@ export default function AgentTasks({ projectId, projectName, onTaskChange, enabl
     busy.current = true; setPending(kind); setError('');
     try {
       let next;
-      if (kind === 'prepare') next = await proposeTask(buildTaskPlan({ definition, projectId, nodeId, fileName, query, document, cleaning, jobId, jobKind, globalScope }));
+      if (kind === 'prepare') {
+        const workspace = alignment?.capture(projectId);
+        draftBaseline.current = workspace?.baseline ?? null;
+        next = await proposeTask(buildTaskPlan({ definition, projectId, nodeId, fileName, query, document, cleaning, jobId, jobKind, globalScope, workspace }));
+        if (['alignment', 'draft'].includes(definition.id)) {
+          setPlan(next);
+          next = await runTask(next);
+        }
+      }
       else if (kind === 'run') next = await runTask(plan);
       else if (kind === 'refresh') { next = await getTask(plan.id); setPollAttempt(value => value + 1); }
       else if (kind === 'cancel') next = await cancelTask(plan.id);
@@ -182,9 +199,10 @@ export default function AgentTasks({ projectId, projectName, onTaskChange, enabl
         </header>
         <div className={Styles.loadRail}>{(loading || filesLoading || !!pending || (running && !plan.progress)) && <LinearProgress aria-label="Agent task in progress" />}</div>
         <section className={`${ModalStyles.modalContent} ${Shared.content} ${Styles.content}`}>
-          <strong>{projectName || projectId}</strong>
-          <label className={Fields.checkbox}><input type="checkbox" checked={technical} disabled={!!pending} onChange={event => setTechnical(event.target.checked)} />Advanced options</label>
-          <fieldset className={Styles.form} disabled={!!pending || !!plan || loading}>
+          <div className={Styles.contextRow}><strong>{projectName || projectId}</strong>
+            <label className={Fields.checkbox}><input type="checkbox" checked={technical} disabled={!!pending} onChange={event => setTechnical(event.target.checked)} />Advanced options</label>
+          </div>
+          {(!reviewingAlignment || technical) && <fieldset className={Styles.form} disabled={!!pending || !!plan || loading}>
             <label className={Fields.field}>Task<select aria-label="Agent task" value={action} onChange={event => {
               setAction(event.target.value); setDocument(null); setDocumentName(''); setError(''); uploadVersion.current++;
             }}>{[...new Set(visibleTasks.map(task => task.group))].map(group => <optgroup key={group} label={group}>
@@ -202,25 +220,30 @@ export default function AgentTasks({ projectId, projectName, onTaskChange, enabl
             {definition.id === 'custom' && capabilities?.administrator && <label className={Fields.checkbox}><input type="checkbox" checked={globalScope} onChange={event => setGlobalScope(event.target.checked)} />Global administrator scope</label>}
             {definition.job && technical && <><label className={Fields.field}>Job kind<select aria-label="Job kind" value={jobKind} onChange={event => setJobKind(event.target.value)}>{['DISCOVERY', 'CLEANING', 'HARMONIZATION'].map(kind => <option key={kind}>{kind}</option>)}</select></label>
               <label className={Fields.field}>Job ID<input aria-label="Job ID" value={jobId} maxLength={200} onChange={event => setJobId(event.target.value)} /></label></>}
-          </fieldset>
-          <div className={Styles.loadStatus} role="status">{loading ? 'Loading available tasks...' : filesLoading ? 'Loading datasets...' : running && !plan.progress ? 'Waiting for specialist results...' : pending ? 'Request in progress...' : ''}</div>
+          </fieldset>}
+          {!reviewingAlignment && <div className={Styles.loadStatus} role="status">{loading ? 'Loading available tasks...' : filesLoading ? 'Loading datasets...' : running && !plan.progress ? 'Waiting for specialist results...' : pending ? 'Request in progress...' : ''}</div>}
           {!loading && !taskAvailable && <p>This task is unavailable in this deployment.</p>}
+          {definition.workspace && !plan && alignment?.workspaceProject !== projectId && <button type="button" className={Shared.secondaryButton} onClick={() => {
+            alignment?.openAlignment(projectId); close();
+          }}>Open Alignment to load source variables</button>}
           {definition.warning && <p className={Styles.warning}>{definition.warning}</p>}
           {plan && <section aria-label="Reviewed agent plan" className={Styles.plan}>
             <strong role="status">{labels[plan.state]}</strong>
-            <AgentProgress progress={plan.progress} state={statusUnavailable ? 'UNKNOWN' : plan.state} />
-            <p><strong>Scope: </strong>{plan.scope?.kind === 'GLOBAL' ? 'Global administrator operation; not limited to this project.' : projectName || projectId}</p>
+            {completedDrafts.map(step => <TaskResult key={`${plan.id}:${step.index}`} step={step} technical={technical} plan={plan} baseline={draftBaseline.current} onShow={close} />)}
+            {reviewingAlignment ? <details><summary>Agent activity</summary><AgentProgress progress={plan.progress} state={statusUnavailable ? 'UNKNOWN' : plan.state} /></details>
+              : <AgentProgress progress={plan.progress} state={statusUnavailable ? 'UNKNOWN' : plan.state} />}
+            {(!reviewingAlignment || technical) && <p><strong>Scope: </strong>{plan.scope?.kind === 'GLOBAL' ? 'Global administrator operation; not limited to this project.' : projectName || projectId}</p>}
             {plan.state === 'AWAITING_CONFIRMATION' && <p>Confirm this exact plan before it runs.</p>}
-            <ol>{plan.steps.map((step, index) => <li key={index}><strong>{toolLabel(step.tool)}</strong><span>{effectLabel(descriptors.find(tool => tool.name === step.tool)?.effect)}</span>
+            {(!reviewingAlignment || technical) && <ol>{plan.steps.map((step, index) => <li key={index}><strong>{toolLabel(step.tool)}</strong><span>{effectLabel(descriptors.find(tool => tool.name === step.tool)?.effect)}</span>
               {step.input?.node?.nodeId && <p>Node: {nodes.find(node => node.nodeId === step.input.node.nodeId)?.name || 'Selected node'}</p>}
               {(step.input?.name || step.input?.fileNames) && <p>Dataset: {step.input.name || step.input.fileNames.join(', ')}</p>}
               {step.input?.query && <p>Search term: {step.input.query}</p>}
-              <details><summary>Input details</summary><pre>{JSON.stringify(step.input, null, 2)}</pre></details></li>)}</ol>
+              <details><summary>Input details</summary><pre>{JSON.stringify(step.input, null, 2)}</pre></details></li>)}</ol>}
             {plan.error && <p role="alert">{plan.error.message}</p>}
             {plan.state === 'SUBMITTED' && <p>The node accepted the job, but processing has not been confirmed complete.</p>}
             {followUp && <button type="button" className={Shared.secondaryButton} disabled={!!pending} onClick={prepareFollowUp}>{followUp.action === 'job-result' ? 'View processing result' : 'Check progress'}</button>}
-            {plan.report?.steps?.map(step => <section key={step.index} aria-label={`Result ${step.index + 1}`} className={Styles.result}>
-              <h4>{toolLabel(step.tool)}</h4>{step.error ? <p role="alert">{step.error.message}</p> : <TaskResult step={step} technical={technical} />}
+            {plan.report?.steps?.filter(step => !completedDrafts.includes(step)).map(step => <section key={step.index} aria-label={`Result ${step.index + 1}`} className={Styles.result}>
+              <h4>{toolLabel(step.tool)}</h4>{step.error ? <p role="alert">{step.error.message}</p> : <TaskResult step={step} technical={technical} plan={plan} baseline={draftBaseline.current} onShow={close} />}
             </section>)}
             {technical && !!plan.report?.messages?.length && <details><summary>FIPA trace ({plan.report.messages.length})</summary><ol>{plan.report.messages.map((message, index) => <li key={index}>{message.operation}: {message.performative}</li>)}</ol></details>}
           </section>}
@@ -238,7 +261,7 @@ export default function AgentTasks({ projectId, projectName, onTaskChange, enabl
               <button type="button" className={Shared.secondaryButton} disabled={!!pending} onClick={() => execute('new')}>Discard plan</button>
               <button type="button" className={Shared.primaryButton} disabled={!!pending || !enabled || !planAvailable} aria-busy={pending === 'run'} onClick={() => execute('run')}><span className={Styles.buttonIcon}>{pending === 'run' ? <CircularProgress size={18} color="inherit" /> : <PlayArrowIcon fontSize="small" />}</span> Confirm and run</button>
             </> : plan ? <button type="button" className={Shared.primaryButton} disabled={!!pending} onClick={() => execute('new')}>New task</button>
-              : <button type="button" className={Shared.primaryButton} disabled={!!pending || loading || filesLoading || !enabled || !taskAvailable} aria-busy={pending === 'prepare'} onClick={() => execute('prepare')}><span className={Styles.buttonIcon}>{pending === 'prepare' && <CircularProgress size={18} color="inherit" />}</span>Review plan</button>}
+              : <button type="button" className={Shared.primaryButton} disabled={!!pending || loading || filesLoading || !enabled || !taskAvailable} aria-busy={pending === 'prepare'} onClick={() => execute('prepare')}><span className={Styles.buttonIcon}>{pending === 'prepare' && <CircularProgress size={18} color="inherit" />}</span>{['alignment', 'draft'].includes(definition.id) ? 'Get suggestions' : 'Review plan'}</button>}
         </footer>
       </div>
     </OverlayWrapper>
