@@ -1,4 +1,6 @@
 import axiosInstance from "./axiosSetup";
+export const startCleaningBatch = async (request) => (await axiosInstance.post("api/cleaning/batches", request)).data;
+export const getCleaningBatch = async (id) => (await axiosInstance.get(`api/cleaning/batches/${encodeURIComponent(id)}`)).data;
 import { waitForDiscoveryJob } from "./waitForDiscoveryJob";
 import nodeAxiosInstance, { getResolvedNodeBaseURL, updateNodeAxiosBaseURL } from "./nodeAxiosSetup";
 const isWithheld = item => item?.disclosureWithheld === true || /^Statistics withheld by disclosure controls\./.test(item?.message || "");

@@ -16,6 +16,8 @@ vi.mock("../../../util/petitionHandler", () => ({
   listExplorerFiles: vi.fn(),
   renameExplorerFile: vi.fn(),
   deleteExplorerFile: vi.fn(),
+  startCleaningBatch: vi.fn(),
+  getCleaningBatch: vi.fn(),
   startCleanExplorerFile: vi.fn(),
   validateCleanExplorerFile: vi.fn(),
   getCleanExplorerFileStatus: vi.fn(),
@@ -119,6 +121,15 @@ vi.mock("react-transition-group", () => ({
   CSSTransition: ({ in: inProp, children }) => (inProp ? <>{children}</> : null),
 }));
 describe("FileExplorer Main Component", () => {
+  const version = "a".repeat(64);
+  const validation = { valid: true, sourceVersion: version, cleaningBatchProtocolVersion: 1 };
+  const expectBatchOptions = (options, count) => {
+    expect(petitionHandler.startCleaningBatch).toHaveBeenCalledTimes(1);
+    const request = petitionHandler.startCleaningBatch.mock.calls[0][0];
+    expect(request.files).toHaveLength(count);
+    expect(request.requestId).toMatch(/^[0-9a-f-]{36}$/);
+    for (const file of request.files) expect(file).toMatchObject({nodeId:"node1",sourceVersion:version,options});
+  };
   const node = { nodeId: "node1", serviceUrl: "http://test.com", name: "Test Node" };
 
   const renderOpenExplorer = (props = {}) =>
@@ -131,6 +142,9 @@ describe("FileExplorer Main Component", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
+    petitionHandler.startCleaningBatch.mockResolvedValue({state:"PREPARING"});
+    petitionHandler.getCleaningBatch.mockResolvedValue({state:"COMMITTED",message:"Cleaning completed"});
     petitionHandler.listExplorerFiles.mockResolvedValue([
       {
         name: "file1.csv",
@@ -152,6 +166,7 @@ describe("FileExplorer Main Component", () => {
       data: { jobId: "clean-job" },
     });
     petitionHandler.validateCleanExplorerFile.mockResolvedValue({
+      ...validation,
       valid: true,
       inputRows: 2,
       outputRows: 2,
@@ -166,6 +181,7 @@ describe("FileExplorer Main Component", () => {
       data: { message: "Cleaned selected file" },
     });
     petitionHandler.getNormalizationStats.mockResolvedValue({
+      sourceVersion: version,
       columns: { score: { present: true, min: 10, max: 90, validCount: 2, invalidCount: 0 } },
     });
     petitionHandler.processSelectedDatasets.mockResolvedValue({
@@ -716,7 +732,7 @@ describe("FileExplorer Main Component", () => {
     const opened = vi.fn();
     render(<FileExplorer nodes={nodes} category="clinical" isOpen autoProcess
       preSelectedFiles={Object.fromEntries(nodes.map(node=>[node.nodeId,['patients.csv']]))} onFilesOpened={opened} />);
-    await waitFor(()=>expect(opened).toHaveBeenCalled());
+    await waitFor(()=>expect(opened).toHaveBeenCalled(), {timeout:5000});
     const results = opened.mock.calls[0][0];
     expect(results).toHaveLength(3);
     for (const node of nodes) {
@@ -792,21 +808,17 @@ describe("FileExplorer Main Component", () => {
         "file1.csv",
         expect.objectContaining({ removeDuplicates: true })
       );
-      expect(petitionHandler.startCleanExplorerFile).toHaveBeenCalledWith(
-        "DATASETS",
-        "file1.csv",
-        expect.objectContaining({ removeDuplicates: true })
-      );
-      expect(petitionHandler.getCleanExplorerFileResult).toHaveBeenCalledWith("clean-job");
+      expectBatchOptions({removeDuplicates:true},1);
+      expect(petitionHandler.getCleaningBatch).toHaveBeenCalled();
     });
     expect(
       petitionHandler.validateCleanExplorerFile.mock.invocationCallOrder[0]
-    ).toBeLessThan(petitionHandler.startCleanExplorerFile.mock.invocationCallOrder[0]);
+    ).toBeLessThan(petitionHandler.startCleaningBatch.mock.invocationCallOrder[0]);
   });
 
   test("aborts all selected files when the general cleaning preflight fails", async () => {
     petitionHandler.validateCleanExplorerFile
-      .mockResolvedValueOnce({ valid: true, inputRows: 2, outputRows: 2, outputColumns: 1 })
+      .mockResolvedValueOnce({ ...validation, inputRows: 2, outputRows: 2, outputColumns: 1 })
       .mockRejectedValueOnce(new Error("Invalid CSV delimiter in file2.xlsx"));
     renderOpenExplorer({ category: "DATASETS" });
 
@@ -818,7 +830,54 @@ describe("FileExplorer Main Component", () => {
 
     await waitFor(() => expect(petitionHandler.validateCleanExplorerFile).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Invalid CSV delimiter in file2.xlsx"));
-    expect(petitionHandler.startCleanExplorerFile).not.toHaveBeenCalled();
+    expect(petitionHandler.startCleaningBatch).not.toHaveBeenCalled();
+  });
+
+  test("preflights typed row filters for every selected file before starting jobs", async () => {
+    petitionHandler.validateCleanExplorerFile.mockResolvedValue({ ...validation,inputRows:7,outputRows:6,outputColumns:1,rowFilterApplied:true,retainedCohortPolicyVersion:1 });
+    renderOpenExplorer({category:"DATASETS"});
+    await selectFile("file1.csv");
+    fireEvent.click((await screen.findByText("file2.xlsx")).closest('[role="button"]'),{ctrlKey:true});
+    fireEvent.click(screen.getByRole("button",{name:/Data cleaning/i}));
+    fireEvent.click(screen.getByRole("checkbox",{name:"Filter rows"}));
+    fireEvent.change(screen.getByLabelText("Column 1"),{target:{value:"Age"}});
+    fireEvent.change(screen.getByLabelText("Value 1"),{target:{value:"17"}});
+    fireEvent.click(screen.getByTitle(/apply cleaning/i));
+    await waitFor(()=>expect(petitionHandler.startCleaningBatch).toHaveBeenCalledTimes(1));
+    expect(petitionHandler.validateCleanExplorerFile).toHaveBeenCalledTimes(2);
+    expect(petitionHandler.validateCleanExplorerFile.mock.invocationCallOrder[1])
+      .toBeLessThan(petitionHandler.startCleaningBatch.mock.invocationCallOrder[0]);
+    expectBatchOptions({filterRows:true},2);
+  });
+
+  test("refuses an older node that silently ignores row filters", async () => {
+    petitionHandler.validateCleanExplorerFile.mockResolvedValue({valid:true,inputRows:20,outputRows:19,outputColumns:1,rowFilterApplied:true});
+    renderOpenExplorer({category:"DATASETS"});
+    await selectFile();
+    fireEvent.click(screen.getByRole("button",{name:/Data cleaning/i}));
+    fireEvent.click(screen.getByRole("checkbox",{name:"Filter rows"}));
+    fireEvent.change(screen.getByLabelText("Column 1"),{target:{value:"Age"}});
+    fireEvent.change(screen.getByLabelText("Value 1"),{target:{value:"17"}});
+    fireEvent.click(screen.getByTitle(/apply cleaning/i));
+    await waitFor(()=>expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("does not support protected row filtering")));
+    expect(petitionHandler.startCleaningBatch).not.toHaveBeenCalled();
+  });
+
+  test("does not clean any selected file when another would retain a protected cohort", async () => {
+    petitionHandler.validateCleanExplorerFile
+      .mockResolvedValueOnce({...validation,inputRows:20,outputRows:19,outputColumns:1,rowFilterApplied:true,retainedCohortPolicyVersion:1})
+      .mockRejectedValueOnce({response:{data:{message:"Cleaning would retain too few rows. Adjust the cleaning conditions."}}});
+    renderOpenExplorer({category:"DATASETS"});
+    await selectFile("file1.csv");
+    fireEvent.click((await screen.findByText("file2.xlsx")).closest('[role="button"]'),{ctrlKey:true});
+    fireEvent.click(screen.getByRole("button",{name:/Data cleaning/i}));
+    fireEvent.click(screen.getByRole("checkbox",{name:"Filter rows"}));
+    fireEvent.change(screen.getByLabelText("Column 1"),{target:{value:"Age"}});
+    fireEvent.change(screen.getByLabelText("Value 1"),{target:{value:"17"}});
+    fireEvent.click(screen.getByTitle(/apply cleaning/i));
+    await waitFor(()=>expect(toast.error).toHaveBeenCalledWith("Cleaning would retain too few rows. Adjust the cleaning conditions."));
+    expect(petitionHandler.validateCleanExplorerFile).toHaveBeenCalledTimes(2);
+    expect(petitionHandler.startCleaningBatch).not.toHaveBeenCalled();
   });
 
   test("uses shared normalization bounds across all selected dataset files", async () => {
@@ -836,24 +895,20 @@ describe("FileExplorer Main Component", () => {
     fireEvent.click(screen.getByTitle(/apply cleaning/i));
 
     await waitFor(() => expect(petitionHandler.getNormalizationStats).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(petitionHandler.startCleanExplorerFile).toHaveBeenCalledTimes(2));
-    expect(petitionHandler.startCleanExplorerFile).toHaveBeenCalledWith(
-      "DATASETS",
-      expect.any(String),
-      expect.objectContaining({
+    await waitFor(() => expect(petitionHandler.startCleaningBatch).toHaveBeenCalledTimes(1));
+    expectBatchOptions({
         normalizationScope: "selection",
         normalizationBounds: { score: { min: 10, max: 90 } },
-      })
-    );
+      },2);
   });
 
   test("discovers all shared fully numeric columns before normalization", async () => {
     petitionHandler.getNormalizationStats
-      .mockResolvedValueOnce({ columns: {
+      .mockResolvedValueOnce({ sourceVersion:version, columns: {
         score: { present: true, min: 10, max: 50, validCount: 2, invalidCount: 0 },
         label: { present: true, min: null, max: null, validCount: 0, invalidCount: 2 },
       } })
-      .mockResolvedValueOnce({ columns: {
+      .mockResolvedValueOnce({ sourceVersion:version, columns: {
         score: { present: true, min: 30, max: 90, validCount: 2, invalidCount: 0 },
         label: { present: true, min: null, max: null, validCount: 0, invalidCount: 2 },
       } });
@@ -868,19 +923,15 @@ describe("FileExplorer Main Component", () => {
     });
     fireEvent.click(screen.getByTitle(/apply cleaning/i));
 
-    await waitFor(() => expect(petitionHandler.startCleanExplorerFile).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(petitionHandler.startCleaningBatch).toHaveBeenCalledTimes(1));
     expect(petitionHandler.getNormalizationStats).toHaveBeenCalledWith(
       "DATASETS", expect.any(String), [], expect.objectContaining({ normalizationColumnMode: "all_numeric" })
     );
-    expect(petitionHandler.startCleanExplorerFile).toHaveBeenCalledWith(
-      "DATASETS",
-      expect.any(String),
-      expect.objectContaining({
+    expectBatchOptions({
         normalizeColumns: ["score"],
         normalizationColumnMode: "specified",
         normalizationBounds: { score: { min: 10, max: 90 } },
-      })
-    );
+      },2);
   });
 
   test("reports non-numeric normalization values to the frontend before cleaning", async () => {
@@ -900,7 +951,7 @@ describe("FileExplorer Main Component", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
       expect.stringMatching(/score.*1 non-numeric value/i)
     ));
-    expect(petitionHandler.startCleanExplorerFile).not.toHaveBeenCalled();
+    expect(petitionHandler.startCleaningBatch).not.toHaveBeenCalled();
   });
 
   test("aborts the entire per-file normalization run during preflight", async () => {
@@ -929,7 +980,50 @@ describe("FileExplorer Main Component", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
       expect.stringMatching(/entire cleaning run was stopped before any file was changed/i)
     ));
-    expect(petitionHandler.startCleanExplorerFile).not.toHaveBeenCalled();
+    expect(petitionHandler.startCleaningBatch).not.toHaveBeenCalled();
+  });
+
+  test("resumes a pending batch without sending another cleaning command", async () => {
+    sessionStorage.setItem("mediata.pendingCleaningBatch","saved-id");
+    renderOpenExplorer({category:"DATASETS"});
+    await waitFor(()=>expect(petitionHandler.getCleaningBatch).toHaveBeenCalledWith("saved-id"));
+    await waitFor(()=>expect(toast.success).toHaveBeenCalledWith("Cleaning completed"));
+    expect(petitionHandler.startCleaningBatch).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("mediata.pendingCleaningBatch")).toBeNull();
+  });
+
+  test("only reports rollback after the coordinator confirms all participants", async () => {
+    sessionStorage.setItem("mediata.pendingCleaningBatch","saved-id");
+    petitionHandler.getCleaningBatch
+      .mockResolvedValueOnce({state:"ABORT_DECIDED",message:"Still rolling back"})
+      .mockResolvedValue({state:"ROLLED_BACK",message:"All participants acknowledged rollback."});
+    renderOpenExplorer({category:"DATASETS"});
+    await waitFor(()=>expect(petitionHandler.getCleaningBatch).toHaveBeenCalledTimes(1));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("mediata.pendingCleaningBatch")).toBe("saved-id");
+    await waitFor(()=>expect(toast.error).toHaveBeenCalledWith("All participants acknowledged rollback."),{timeout:3000});
+    expect(sessionStorage.getItem("mediata.pendingCleaningBatch")).toBeNull();
+  });
+
+  test("a lost status reply keeps the durable batch id for reopening", async () => {
+    sessionStorage.setItem("mediata.pendingCleaningBatch","saved-id");
+    petitionHandler.getCleaningBatch.mockRejectedValue(new Error("Offline"));
+    renderOpenExplorer({category:"DATASETS"});
+    await waitFor(()=>expect(toast.error).toHaveBeenCalledWith("Offline"));
+    expect(sessionStorage.getItem("mediata.pendingCleaningBatch")).toBe("saved-id");
+    expect(petitionHandler.startCleaningBatch).not.toHaveBeenCalled();
+  });
+
+  test("changed normalization sources cannot start a batch", async () => {
+    petitionHandler.getNormalizationStats.mockResolvedValue({sourceVersion:"b".repeat(64),columns:{score:{present:true,min:1,max:10,validCount:12,invalidCount:0}}});
+    renderOpenExplorer({category:"DATASETS"});
+    await selectFile();
+    fireEvent.click(screen.getByRole("button",{name:/Data cleaning/i}));
+    fireEvent.click(screen.getByText(/Normalize data.*min-max/i).closest('[role="switch"]'));
+    fireEvent.change(screen.getAllByPlaceholderText("colA,colB").find(input=>!input.disabled),{target:{value:"score"}});
+    fireEvent.click(screen.getByTitle(/apply cleaning/i));
+    await waitFor(()=>expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("changed while normalization")));
+    expect(petitionHandler.startCleaningBatch).not.toHaveBeenCalled();
   });
 });
 

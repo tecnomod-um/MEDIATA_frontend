@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import { parseJsonObject } from "../../../util/parser";
 import FileExplorerStyles from "./fileExplorer.module.css";
 import JsonMapEditor from "./jsonMapEditor";
+import RowFilterEditor, { newRowFilter, rowFilterPayload, validateRowFilter } from "./rowFilterEditor";
 
 function ToggleRow({ busy, checked, onToggle, children }) {
   const onClick = useCallback(
@@ -155,6 +156,8 @@ function CleanPanel({ show, onClose, busy, selectedCount, onApply }) {
       mergedColumnName: "merged_column",
 
       removeRowsWithPattern: false,
+      filterRows: false,
+      rowFilter: newRowFilter(),
       rowFilterColumn: "",
       rowFilterPattern: "",
       keepOnlyNumericRows: false,
@@ -224,6 +227,7 @@ function CleanPanel({ show, onClose, busy, selectedCount, onApply }) {
   const payload = useMemo(() => {
     const p = {
       ...opts,
+      rowFilter: rowFilterPayload(opts.rowFilter),
       dateOutputFormat: opts.dateOutputFormat,
       numericColumns: Array.isArray(opts.numericColumns) ? opts.numericColumns : [],
       fillColumns: Array.isArray(opts.fillColumns) ? opts.fillColumns : [],
@@ -246,6 +250,11 @@ function CleanPanel({ show, onClose, busy, selectedCount, onApply }) {
     if (enabledCount === 0) {
       toast.error("Select at least one cleaning step.");
       return;
+    }
+
+    if (opts.filterRows) {
+      const error = validateRowFilter(payload.rowFilter);
+      if (error) { toast.error(error); return; }
     }
 
     if (opts.standardizeNumeric && (!opts.numericColumns || opts.numericColumns.length === 0)) {
@@ -1583,6 +1592,18 @@ function CleanPanel({ show, onClose, busy, selectedCount, onApply }) {
               </div>
 
               <div className={FileExplorerStyles.cleanSection}>
+                <FilterableOption label="Filter rows" desc="Remove or keep rows by numeric, category or date conditions." cleanSearchNorm={cleanSearchNorm} visibleCountRef={visibleOptionsCount}>
+                  <div className={`${FileExplorerStyles.cleanRow} ${FileExplorerStyles.rowFilterOption}`}>
+                    <div className={FileExplorerStyles.cleanSwitchCol}>
+                      <input type="checkbox" aria-label="Filter rows" checked={opts.filterRows} disabled={busy}
+                        onChange={event => update("filterRows", event.target.checked)} />
+                    </div>
+                    <div className={FileExplorerStyles.cleanMainCol}>
+                      <div className={FileExplorerStyles.cleanLabel}>Filter rows</div>
+                      <RowFilterEditor value={opts.rowFilter} disabled={busy || !opts.filterRows} onChange={value => update("rowFilter", value)} />
+                    </div>
+                  </div>
+                </FilterableOption>
                 <FilterableOption label="Remove rows with pattern" desc="Remove rows where a column matches a regex." cleanSearchNorm={cleanSearchNorm} visibleCountRef={visibleOptionsCount}>
                   <div className={FileExplorerStyles.cleanRow}>
                     <div className={FileExplorerStyles.cleanSwitchCol}>

@@ -951,6 +951,77 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--button-color) 18%, transparent);
 }
 
+.rowFilterEditor {
+  container-type: inline-size;
+  container-name: cleaning-filter;
+  border: 0;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  min-width: 0;
+  color: var(--text-color-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.rowFilterSettings, .rowFilterValues {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.rowFilterEditor label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.rowFilterEditor .cleanControl {
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius: var(--space-1);
+}
+
+.rowFilterRule {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-color-secondary);
+}
+
+.rowFilterFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, .7fr) minmax(0, 1fr) 28px;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.rowFilterValues { margin-top: var(--space-2); }
+.rowFilterFields > button { color: var(--text-color-secondary); }
+.rowFilterFields > button:disabled { color: var(--text-color-disabled); }
+.rowFilterEditor .rowFilterSet { height: auto; padding: var(--space-2); resize: vertical; }
+.rowFilterEditor .cleanCheckboxLabel { flex-direction: row; align-items: center; min-height: 34px; }
+.rowFilterAdd {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-color-secondary);
+  border-radius: var(--space-1);
+  color: var(--text-color-primary);
+  background: var(--background-color-card);
+  cursor: pointer;
+}
+.rowFilterAdd:disabled { opacity: .6; cursor: not-allowed; }
+@container cleaning-filter (max-width: 420px) {
+  .rowFilterFields { grid-template-columns: minmax(0, 1fr) 28px; }
+  .rowFilterFields > label { grid-column: 1; }
+  .rowFilterFields > button { grid-column: 2; grid-row: 1; }
+}
+@media (max-width: 600px) {
+  .rowFilterOption { grid-template-columns: 24px minmax(0, 1fr); gap: var(--space-2); }
+}
+
 .cleanControl:disabled {
   opacity: 0.65;
   background: color-mix(in srgb, var(--background-color-card) 70%, #f2f4f6 30%);

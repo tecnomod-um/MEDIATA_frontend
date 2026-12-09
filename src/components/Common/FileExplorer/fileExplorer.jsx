@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { CSSTransition } from "react-transition-group";
 import FileExplorerStyles from "./fileExplorer.module.css";
-import { listExplorerFiles, renameExplorerFile, deleteExplorerFile, startCleanExplorerFile, validateCleanExplorerFile, getCleanExplorerFileStatus, getCleanExplorerFileResult, getNormalizationStats, processSelectedDatasets, getProcessSelectedDatasetsStatus, getProcessSelectedDatasetsResult, cancelProcessSelectedDatasetsJob, extractDatasetElements, fetchElementFile, suggestMappings } from "../../../util/petitionHandler";
+import { listExplorerFiles, renameExplorerFile, deleteExplorerFile, startCleaningBatch, getCleaningBatch, validateCleanExplorerFile, getNormalizationStats, processSelectedDatasets, getProcessSelectedDatasetsStatus, getProcessSelectedDatasetsResult, cancelProcessSelectedDatasetsJob, extractDatasetElements, fetchElementFile, suggestMappings } from "../../../util/petitionHandler";
 import { updateNodeAxiosBaseURL } from "../../../util/nodeAxiosSetup";
 import FileToolbar from "./fileToolbar";
 import FileTable from "./fileTable";
@@ -22,6 +22,8 @@ const notifyError = (e, fallback) => {
   const msg = e?.response?.data?.message || e?.message || fallback;
   toast.error(msg);
 };
+
+const pendingCleaningKey = "mediata.pendingCleaningBatch";
 
 // File explorer component for browsing files across nodes of the chosen category
 function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile, onFilesOpened, onFilesSelected, preSelectedFiles = {}, autoProcess = false }) {
@@ -67,49 +69,18 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
   const [showCleanPanel, setShowCleanPanel] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
-  const pollCleanJobHere = async (jobId, node, onProgress) => {
-    while (mountedRef.current) {
-      try {
-        if (node?.serviceUrl) updateNodeAxiosBaseURL(node.serviceUrl);
-  
-        const status = await getCleanExplorerFileStatus(jobId);
-  
-        if (typeof status?.percent === "number") {
-          onProgress(status.percent);
-        }
-  
-        const state = String(status?.state || "").toUpperCase();
-  
-        if (state === "DONE") {
-          const result = await getCleanExplorerFileResult(jobId);
-  
-          if (result?.status === 200) {
-            return result.data;
-          }
-  
-          throw new Error(
-            result?.data?.message || "Cleaning finished but result was not available"
-          );
-        }
-  
-        if (state === "ERROR") {
-          throw new Error(status?.message || "Cleaning failed");
-        }
-  
-        await sleep(500);
-      } catch (error) {
-        if (!mountedRef.current || error?.response?.status === 404) {
-          const err = new Error("Cleaning job aborted");
-          err.code = "CLEANING_ABORTED";
-          throw err;
-        }
-        throw error;
+  const pollCleaningBatch = async (id, onProgress = () => {}, isActive = () => true) => {
+    while (mountedRef.current && isActive()) {
+      const status = await getCleaningBatch(id);
+      if (status.state === "COMMITTED" || status.state === "ROLLED_BACK") {
+        sessionStorage.removeItem(pendingCleaningKey);
+        if (status.state === "ROLLED_BACK") throw new Error(status.message);
+        return status;
       }
+      onProgress(status.state === "COMMIT_DECIDED" ? 90 : status.state === "APPLYING" ? 65 : 25);
+      await sleep(1000);
     }
-  
-    const err = new Error("Cleaning job aborted");
-    err.code = "CLEANING_ABORTED";
-    throw err;
+    throw new Error("Cleaning continues on the server. Reopen the file picker to check its outcome.");
   };
 
   useEffect(() => {
@@ -946,7 +917,16 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
     setSpinnerFor(keys);
   
     try {
+      const pending = sessionStorage.getItem(pendingCleaningKey);
+      if (pending) {
+        const result = await pollCleaningBatch(pending);
+        toast.success(result.message);
+        await load(true);
+        return;
+      }
+      if (category !== "DATASETS") throw new Error("Transactional cleaning is available for datasets only.");
       let effectiveCleaningOptions = { ...cleaningOptions };
+      const statisticsVersions = new Map();
       if (cleaningOptions.normalizeData) {
         let columns = cleaningOptions.normalizeColumns || [];
         const useAllNumeric = cleaningOptions.normalizationColumnMode === "all_numeric";
@@ -966,6 +946,7 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
             useAllNumeric ? [] : columns,
             cleaningOptions
           );
+          statisticsVersions.set(key, response?.sourceVersion);
           statsByFile.push({ file, response });
         }
 
@@ -1046,54 +1027,37 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
         }
       }
 
-      // Validate the complete pipeline on every file before starting any write job.
+      const plans = [];
       for (const key of keys) {
         const file = findFileByKey(key);
-        if (!file) continue;
+        if (!file) throw new Error("The selected file list changed. Select the files again.");
         const node = nodes?.find((candidate) => candidate.nodeId === file.nodeId);
         if (node?.serviceUrl) updateNodeAxiosBaseURL(node.serviceUrl);
-        await validateCleanExplorerFile(category, file.name, effectiveCleaningOptions);
+        const validation = await validateCleanExplorerFile(category, file.name, effectiveCleaningOptions);
+        if (effectiveCleaningOptions.filterRows && (validation?.rowFilterApplied !== true || validation?.retainedCohortPolicyVersion !== 1)) {
+          throw new Error(`The node serving ${file.name} does not support protected row filtering. Update the node before cleaning.`);
+        }
+        if (validation?.cleaningBatchProtocolVersion !== 1 || !/^[0-9a-f]{64}$/.test(validation?.sourceVersion || "")) {
+          throw new Error(`The node serving ${file.name} does not support transactional cleaning. Update the node before cleaning.`);
+        }
+        if (cleaningOptions.normalizeData && statisticsVersions.get(key) !== validation.sourceVersion) {
+          throw new Error(`Dataset ${file.name} changed while normalization was being prepared. Retry the complete selection.`);
+        }
+        plans.push({ nodeId: file.nodeId, name: file.name, sourceVersion: validation.sourceVersion, options: effectiveCleaningOptions });
       }
-
-      for (const key of keys) {
-        const file = findFileByKey(key);
-        if (!file) continue;
-  
-        let node = null;
-        if (nodes?.length) {
-          node = nodes.find((n) => n.nodeId === file.nodeId);
-          if (node?.serviceUrl) updateNodeAxiosBaseURL(node.serviceUrl);
+      const requestId = crypto.randomUUID();
+      // Remember the id before sending: a lost HTTP reply must not create another batch.
+      sessionStorage.setItem(pendingCleaningKey, requestId);
+      try {
+        await startCleaningBatch({ requestId, files: plans });
+      } catch (failure) {
+        if (failure?.response?.status >= 400 && failure.response.status < 500 && failure.response.status !== 409) {
+          sessionStorage.removeItem(pendingCleaningKey);
         }
-  
-        const start = await startCleanExplorerFile(category, file.name, effectiveCleaningOptions);
-  
-        if (start?.status !== 202 || !start?.data?.jobId) {
-          throw new Error(
-            start?.data?.message || `Failed to start cleaning for ${file.name}`
-          );
-        }
-  
-        setBarFor(key, 0);
-  
-        const result = await pollCleanJobHere(start.data.jobId, node, (p) => {
-          setBarFor(key, p);
-        });
-  
-        setBarFor(key, 100);
-        await new Promise((r) => setTimeout(r, 120));
-  
-        setProcessingFiles((prev) => {
-          const next = new Set(prev);
-          next.delete(key);
-          return next;
-        });
-  
-        clearProgressFor([key]);
-  
-        if (result?.message) {
-          toast.success(result.message);
-        }
+        throw failure;
       }
+      const result = await pollCleaningBatch(requestId, percent => keys.forEach(key => setBarFor(key, percent)));
+      toast.success(result.message);
   
       setShowCleanPanel(false);
       await load(true);
@@ -1109,6 +1073,24 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!isOpen || !sessionStorage.getItem(pendingCleaningKey)) return;
+    let active = true;
+    setBusy(true);
+    const id = sessionStorage.getItem(pendingCleaningKey);
+    pollCleaningBatch(id, undefined, () => active)
+      .then(result => { if (active) { toast.success(result.message); return load(true); } })
+      .catch(failure => {
+        if (!active) return;
+        if (failure?.response?.status === 404) {
+          sessionStorage.removeItem(pendingCleaningKey);
+          toast.info("No cleaning batch is recorded for this account. Select the files again.");
+        } else notifyError(failure, "Cleaning is still awaiting reconciliation.");
+      })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [isOpen]);
 
   useEffect(() => {
     if (!hasSelection) setShowCleanPanel(false);
