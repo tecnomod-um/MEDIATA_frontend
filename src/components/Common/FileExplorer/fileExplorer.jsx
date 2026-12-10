@@ -4,6 +4,7 @@ import FileExplorerStyles from "./fileExplorer.module.css";
 import { listExplorerFiles, renameExplorerFile, deleteExplorerFile, startCleaningBatch, getCleaningBatch, validateCleanExplorerFile, getNormalizationStats, processSelectedDatasets, getProcessSelectedDatasetsStatus, getProcessSelectedDatasetsResult, cancelProcessSelectedDatasetsJob, extractDatasetElements, fetchElementFile, suggestMappings } from "../../../util/petitionHandler";
 import { updateNodeAxiosBaseURL } from "../../../util/nodeAxiosSetup";
 import FileToolbar from "./fileToolbar";
+import CloseIcon from "@mui/icons-material/Close";
 import FileTable from "./fileTable";
 import RelatedDatasetLegend from "./relatedDatasetLegend";
 import { toast } from "react-toastify";
@@ -43,6 +44,7 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
   const [lastIndex, setLastIndex] = useState(null);
 
   const [multiMode, setMultiMode] = useState(false);
+  const [selectionInline, setSelectionInline] = useState(true);
   const longPressTimer = useRef(null);
   const longPressFired = useRef(false);
   const LONG_PRESS_MS = 380;
@@ -60,6 +62,7 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
   const filesLoadedTimer = useRef(null);
   const modalContainerRef = useRef(null);
   const toolbarRef = useRef(null);
+  const selectionStatusRef = useRef(null);
 
   const mountedRef = useRef(true);
   const activeJobsRef = useRef(new Map());
@@ -68,6 +71,16 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
   const [cleanOpenHeight, setCleanOpenHeight] = useState(0);
   const [showCleanPanel, setShowCleanPanel] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const exitMultiMode = useCallback(() => {
+    if (longPressTimer.current) clearTimeout(longPressTimer.current);
+    longPressTimer.current = null;
+    longPressFired.current = false;
+    setMultiMode(false);
+    setSelected(new Set());
+    setLastIndex(null);
+    setRenamingKey(null);
+    setRenameDraft("");
+  }, []);
 
   const pollCleaningBatch = async (id, onProgress = () => {}, isActive = () => true) => {
     while (mountedRef.current && isActive()) {
@@ -115,7 +128,8 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
     const availableHeight = Number.isFinite(configuredMaxHeight) && configuredMaxHeight > 0
       ? configuredMaxHeight
       : modal.getBoundingClientRect().height;
-    return Math.max(0, availableHeight - toolbarH);
+    const selectionH = selectionStatusRef.current?.getBoundingClientRect().height ?? 0;
+    return Math.max(0, availableHeight - toolbarH - selectionH);
   }, []);
 
   const navigate = useNavigate();
@@ -130,7 +144,8 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
     const maxH = parseFloat(cs.maxHeight);
     const modalMaxH = Number.isFinite(maxH) && maxH > 0 ? maxH : modal.getBoundingClientRect().height;
 
-    return Math.max(0, modalMaxH - toolbarH);
+    const selectionH = selectionStatusRef.current?.getBoundingClientRect().height ?? 0;
+    return Math.max(0, modalMaxH - toolbarH - selectionH);
   }, []);
 
   const animateWrapBy = useCallback((delta) => {
@@ -547,7 +562,7 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
     if (!isOpen) return;
     if (!filesLoaded) return;
     animateWrapToContent();
-  }, [isOpen, filesLoaded, sorted.length, loading, showCleanPanel, showDeleteConfirm, animateWrapToContent]);
+  }, [isOpen, filesLoaded, sorted.length, loading, showCleanPanel, showDeleteConfirm, multiMode, selectionInline, animateWrapToContent]);
 
   useEffect(() => {
     return () => {
@@ -1034,8 +1049,18 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
         const node = nodes?.find((candidate) => candidate.nodeId === file.nodeId);
         if (node?.serviceUrl) updateNodeAxiosBaseURL(node.serviceUrl);
         const validation = await validateCleanExplorerFile(category, file.name, effectiveCleaningOptions);
+        if (effectiveCleaningOptions.removeColumns && validation?.columnRemovalVersion !== 1) {
+          throw new Error(`The node serving ${file.name} does not support column removal. Update the node before cleaning.`);
+        }
+        if (effectiveCleaningOptions.removeRowsWithMissingValues && validation?.missingValueRemovalVersion !== 1) {
+          throw new Error(`The node serving ${file.name} does not support missing-value row removal. Update the node before cleaning.`);
+        }
         if (effectiveCleaningOptions.filterRows && (validation?.rowFilterApplied !== true || validation?.retainedCohortPolicyVersion !== 1)) {
           throw new Error(`The node serving ${file.name} does not support protected row filtering. Update the node before cleaning.`);
+        }
+        if (effectiveCleaningOptions.filterRows && effectiveCleaningOptions.rowFilter.rules.some(rule => rule.alternativeColumns?.length)
+            && validation?.rowFilterColumnAliasesVersion !== 1) {
+          throw new Error(`The node serving ${file.name} does not support alternate filter column names. Update the node before cleaning.`);
         }
         if (validation?.cleaningBatchProtocolVersion !== 1 || !/^[0-9a-f]{64}$/.test(validation?.sourceVersion || "")) {
           throw new Error(`The node serving ${file.name} does not support transactional cleaning. Update the node before cleaning.`);
@@ -1227,14 +1252,14 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
       } else if (e.key === "Escape") {
         setShowCleanPanel(false);
         setShowDeleteConfirm(false);
-        setMultiMode(false);
+        if (multiMode) exitMultiMode();
       }
     };
 
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, busy, selected, renamingKey]);
+  }, [isOpen, busy, selected, renamingKey, multiMode, exitMultiMode]);
 
   const toolbarDisabled = busy || loading;
 
@@ -1279,11 +1304,12 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
               onFilesOpened={onFilesOpened}
               renamingName={renamingKey ? (findFileByKey(renamingKey)?.name || "") : null}
               selectedCount={selected.size}
+              multiMode={multiMode}
+              onExitMultiMode={exitMultiMode}
+              onSelectionInlineChange={setSelectionInline}
               startRename={toolbarActions.rename}
               openCleanPanel={toolbarActions.clean}
               requestDelete={toolbarActions.delete}
-              multiMode={multiMode}
-              setMultiMode={setMultiMode}
               busy={busy}
               load={toolbarActions.refresh}
               onClose={onClose}
@@ -1391,6 +1417,20 @@ function FileExplorer({ nodes = [], category, isOpen = true, onClose, onOpenFile
               </div>
             </CSSTransition>
           </div>
+          {multiMode && !selectionInline ? (
+            <button
+              ref={selectionStatusRef}
+              className={FileExplorerStyles.selectionStatus}
+              type="button"
+              onClick={exitMultiMode}
+              disabled={busy}
+              title="Exit multi-select mode"
+              aria-label="Exit multi-select mode"
+            >
+              <span>Selecting multiple files</span>
+              <CloseIcon fontSize="small" aria-hidden="true" />
+            </button>
+          ) : null}
           <CSSTransition
             in={showDeleteConfirm}
             timeout={180}

@@ -45,6 +45,40 @@ vi.mock('react-toastify', () => ({
 }));
 
 describe('CleanPanel', () => {
+  it('removes named columns before missing checks in the same request and preserves typing spaces', () => {
+    const onApply = vi.fn();
+    render(<CleanPanel {...defaultProps} onApply={onApply} />);
+    fireEvent.click(screen.getByText('Remove columns'));
+    const field = screen.getByLabelText('Columns to remove');
+    fireEvent.change(field, {target:{value:'NIHSS '}});
+    expect(field).toHaveValue('NIHSS ');
+    expect(fireEvent.keyDown(field, {key:' '})).toBe(true);
+    expect(fireEvent.keyDown(field, {key:'Enter'})).toBe(true);
+    fireEvent.change(field, {target:{value:'NIHSS (/42)\n\nNIHSS (/42)\n Optional field '}});
+    fireEvent.click(screen.getByText('Remove rows with missing values'));
+    fireEvent.click(screen.getByTitle(/apply cleaning/i));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({
+      removeColumns: true, columnsToRemove: ['NIHSS (/42)', 'Optional field'], removeRowsWithMissingValues: true,
+    }));
+  });
+
+  it('does not apply column removal without names', () => {
+    const onApply = vi.fn();
+    render(<CleanPanel {...defaultProps} onApply={onApply} />);
+    fireEvent.click(screen.getByText('Remove columns'));
+    fireEvent.click(screen.getByTitle(/apply cleaning/i));
+    expect(onApply).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('column names to remove'));
+  });
+  it('submits missing-field removal separately from entirely empty rows', () => {
+    const onApply = vi.fn();
+    render(<CleanPanel {...defaultProps} onApply={onApply} />);
+    fireEvent.click(screen.getByText('Remove rows with missing values'));
+    fireEvent.click(screen.getByTitle(/apply cleaning/i));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({
+      removeRowsWithMissingValues: true, removeEmptyRows: false,
+    }));
+  });
   const defaultProps = {
     show: true,
     onClose: jest.fn(),

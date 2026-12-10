@@ -41,6 +41,9 @@
 }
 
 .toolbar {
+  --toolbar-control-size: 34px;
+  --toolbar-labels-allowed: 1;
+  --toolbar-button-padding: var(--space-3);
   position: sticky;
   top: 0;
   z-index: 5;
@@ -51,9 +54,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-2);
 
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid rgba(255, 255, 255, 0.18);
 }
 
@@ -61,7 +64,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   min-width: 0;
 }
 
@@ -75,8 +78,9 @@
 }
 
 .tbBtn {
-  height: 34px;
-  padding: 0 12px;
+  flex: 0 0 auto;
+  height: var(--toolbar-control-size);
+  padding: 0 var(--toolbar-button-padding);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -125,13 +129,15 @@
 
 .tbBtnText {
   display: block;
+  width: max-content;
   line-height: 1;
   white-space: nowrap;
 }
 
 .refreshIconBtn {
-  width: 34px;
-  height: 34px;
+  flex: 0 0 auto;
+  width: var(--toolbar-control-size);
+  height: var(--toolbar-control-size);
   border-radius: 999px !important;
   border: 1px solid rgba(255, 255, 255, 0.22) !important;
   background: rgba(255, 255, 255, 0.08) !important;
@@ -152,31 +158,77 @@
   background: rgba(255, 90, 90, 0.10);
 }
 
-.toolbarMeta {
-  display: inline-flex;
+.selectionStatus {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
   gap: var(--space-2);
-  margin-left: 6px;
-}
-
-.pillBtn {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.20);
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--text-color-on-darkbg);
+  min-height: 34px;
+  width: 100%;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-top: 1px solid var(--border-color-secondary);
+  background: var(--background-color-3);
+  color: var(--text-color-secondary);
+  font-family: inherit;
   font-size: var(--font-size-sm);
+  text-align: left;
   cursor: pointer;
 }
 
-.pillBtn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.22);
+.selectionStatus:hover:not(:disabled) {
+  background: var(--background-color-2);
 }
 
-.pillBtn:disabled {
+.selectionStatus:disabled {
   opacity: 0.6;
-  cursor: not-allowed;
+  cursor: default;
+}
+
+.selectionStatus svg {
+  flex: 0 0 auto;
+}
+
+.selectionInline {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: var(--space-1);
+  width: max-content;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--text-color-on-darkbg) 20%, transparent);
+  border-radius: var(--space-1);
+  background: color-mix(in srgb, var(--text-color-on-darkbg) 12%, transparent);
+  color: var(--text-color-on-darkbg);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.selectionInline[data-measure-only="true"] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.tbBtn[data-compact="true"] {
+  position: relative;
+  width: var(--toolbar-control-size);
+  padding: 0;
+  overflow: hidden;
+}
+
+.tbBtn[data-compact="true"] .tbBtnText {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .contentShell {
@@ -951,6 +1003,13 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--button-color) 18%, transparent);
 }
 
+.columnRemovalNames {
+  height: auto;
+  min-height: 72px;
+  padding-block: 8px;
+  resize: vertical;
+}
+
 .rowFilterEditor {
   container-type: inline-size;
   container-name: cleaning-filter;
@@ -960,6 +1019,26 @@
   min-width: 0;
   color: var(--text-color-secondary);
   font-size: var(--font-size-sm);
+}
+
+.rowFilterOption label.cleanLabel {
+  display: block;
+  cursor: pointer;
+}
+
+.rowFilterAliases {
+  margin-top: var(--space-2);
+}
+
+.rowFilterAliases summary {
+  cursor: pointer;
+  color: var(--text-color-secondary);
+}
+
+.rowFilterAliases label {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
 }
 
 .rowFilterSettings, .rowFilterValues {
@@ -1407,8 +1486,9 @@
 }
 
 .backIconBtn {
-  width: 34px;
-  height: 34px;
+  flex: 0 0 auto;
+  width: var(--toolbar-control-size);
+  height: var(--toolbar-control-size);
   border-radius: 999px !important;
   border: 1px solid rgba(255, 255, 255, 0.22) !important;
   background: rgba(255, 255, 255, 0.08) !important;
@@ -1424,62 +1504,9 @@
   opacity: 0.55;
 }
 
-@container file-explorer (max-width: 1080px) {
-  .toolbar {
-    align-items: stretch;
-    display: grid;
-    grid-template-columns: 1fr auto;
-    grid-template-areas:
-      "primary secondary";
-  }
-
-  .toolbarGroupPrimary,
-  .toolbarGroupSecondary {
-    width: auto;
-  }
-
-  .toolbarGroupPrimary {
-    grid-area: primary;
-  }
-
-  .toolbarGroupSecondary {
-    grid-area: secondary;
-    align-self: start;
-    margin-left: auto;
-  }
-}
-
-@container file-explorer (max-width: 920px) {
-  .toolbar {
-    display: flex;
-    align-items: stretch;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .toolbarGroupPrimary,
-  .toolbarGroupSecondary {
-    width: 100%;
-  }
-
-  .toolbarGroupSecondary {
-    justify-content: flex-end;
-    margin-left: 0;
-  }
-}
-
 @container file-explorer (max-width: 720px) {
   .toolbar {
-    gap: 8px;
-  }
-
-  .toolbarGroup {
-    justify-content: flex-start;
-  }
-
-  .tbBtn {
-    min-width: 0;
-    padding: 0 10px;
+    --toolbar-button-padding: var(--space-2);
   }
 
   .tbBtnContent {
@@ -1494,20 +1521,12 @@
 
 @container file-explorer (max-width: 640px) {
   .toolbar {
-    padding: 10px;
+    gap: var(--space-1);
+    padding: var(--space-2);
   }
 
   .toolbarGroup {
-    gap: 6px;
-  }
-
-  .tbBtn {
-    height: 36px;
-    padding: 0 8px;
-  }
-
-  .tbBtnText {
-    display: none;
+    gap: var(--space-1);
   }
 
   .tbBtnContent {
@@ -1540,5 +1559,25 @@
     min-width: 40px;
     height: 30px;
     padding: 0 8px;
+  }
+}
+
+@container file-explorer (max-width: 360px) {
+  .toolbar {
+    --toolbar-control-size: 32px;
+    --toolbar-button-padding: var(--space-1);
+    gap: 2px;
+    padding: var(--space-1);
+  }
+
+  .toolbarGroup {
+    gap: 2px;
+  }
+
+}
+
+@container file-explorer (max-width: 520px) {
+  .toolbar {
+    --toolbar-labels-allowed: 0;
   }
 }

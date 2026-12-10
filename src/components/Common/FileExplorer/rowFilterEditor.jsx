@@ -4,7 +4,7 @@ import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 import Styles from "./fileExplorer.module.css";
 
-export const newRowFilterRule = () => ({ column: "", type: "INTEGER", operator: "LT", values: [""], ignoreCase: false, dateFormat: "YYYY-MM-DD" });
+export const newRowFilterRule = () => ({ column: "", alternativeColumns: [], type: "DECIMAL", operator: "LT", values: [""], ignoreCase: false, dateFormat: "YYYY-MM-DD" });
 export const newRowFilter = () => ({ action: "REMOVE", match: "ALL", invalidPolicy: "FAIL", rules: [newRowFilterRule()] });
 const comparison = [["EQ", "Equals"], ["NE", "Does not equal"], ["LT", "Less than"], ["LTE", "At most"], ["GT", "Greater than"], ["GTE", "At least"], ["BETWEEN", "Between (inclusive)"], ["NOT_BETWEEN", "Outside range"]];
 const categories = [["EQ", "Equals"], ["NE", "Does not equal"], ["IN", "Is one of"], ["NOT_IN", "Is not one of"]];
@@ -13,6 +13,7 @@ const formats = ["YYYY-MM-DD", "DD/MM/YYYY", "MM/DD/YYYY", "YYYY/MM/DD", "DD-MM-
 
 export function rowFilterPayload(filter) {
   return { ...filter, rules: filter.rules.map(rule => ({ ...rule,
+    alternativeColumns: [...new Set((rule.alternativeColumns || []).filter(column => column.trim()))],
     values: ["IN", "NOT_IN"].includes(rule.operator) ? rule.values.filter(value => value.trim()) : rule.values,
   })) };
 }
@@ -21,6 +22,8 @@ export function validateRowFilter(filter) {
   if (!filter?.rules?.length || filter.rules.length > 20) return "Add between 1 and 20 row filter conditions.";
   for (const rule of filter.rules) {
     if (!rule.column.trim()) return "Enter a column for every row filter condition.";
+    if ((rule.alternativeColumns || []).length > 20 || (rule.alternativeColumns || []).some(column => column.length > 500))
+      return "Use at most 20 alternative column names, up to 500 characters each.";
     if (!missing.some(([operator]) => operator === rule.operator) && (!rule.values.length || rule.values.some(value => !value.trim())))
       return "Enter comparison values for every row filter condition.";
   }
@@ -54,7 +57,7 @@ export default function RowFilterEditor({ value, onChange, disabled }) {
             onChange={event => updateRule(index, { column: event.target.value })} /></label>
           <label>Type<select className={Styles.cleanControl} aria-label={`Type ${index + 1}`} value={rule.type}
             onChange={event => updateRule(index, { type: event.target.value, operator: "EQ", values: [""] })}>
-            <option value="INTEGER">Integer</option><option value="DECIMAL">Decimal</option><option value="CATEGORY">Category</option><option value="DATE">Date</option>
+            <option value="DECIMAL">Number</option><option value="INTEGER">Integer only</option><option value="CATEGORY">Category</option><option value="DATE">Date</option>
           </select></label>
           <label>Condition<select className={Styles.cleanControl} aria-label={`Condition ${index + 1}`} value={rule.operator}
             onChange={event => updateRule(index, { operator: event.target.value, values: missing.some(([op]) => op === event.target.value) ? [] :
@@ -64,6 +67,13 @@ export default function RowFilterEditor({ value, onChange, disabled }) {
           <IconButton title="Remove condition" aria-label={`Remove condition ${index + 1}`} disabled={disabled || value.rules.length === 1}
             onClick={() => update("rules", value.rules.filter((_, current) => current !== index))} size="small"><CloseIcon fontSize="small" /></IconButton>
         </div>
+        <details className={Styles.rowFilterAliases}>
+          <summary>Other column names</summary>
+          <label>Names (one per line)<textarea className={`${Styles.cleanControl} ${Styles.rowFilterSet}`}
+            aria-label={`Other column names ${index + 1}`} rows={2}
+            value={(rule.alternativeColumns || []).join("\n")}
+            onChange={event => updateRule(index, { alternativeColumns: event.target.value.split("\n") })} /></label>
+        </details>
         {!noValue && <div className={Styles.rowFilterValues}>
           {set ? <label>Values (one per line)<textarea className={`${Styles.cleanControl} ${Styles.rowFilterSet}`} aria-label={`Values ${index + 1}`}
             value={rule.values.join("\n")} onChange={event => updateRule(index, { values: event.target.value.split("\n") })} rows={3} /></label> :

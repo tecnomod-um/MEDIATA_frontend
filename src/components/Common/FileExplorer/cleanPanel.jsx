@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Switch from "react-switch";
 import IconButton from "@mui/material/IconButton";
 import CloseIcon from "@mui/icons-material/Close";
@@ -24,6 +24,7 @@ function ToggleRow({ busy, checked, onToggle, children }) {
   const onKeyDown = useCallback(
     (e) => {
       if (busy) return;
+      if (e.target.closest?.('input, button, select, textarea, a, [data-no-row-toggle]')) return;
       if (e.key !== "Enter" && e.key !== " ") return;
       e.preventDefault();
       onToggle(!checked);
@@ -57,6 +58,8 @@ function FilterableOption({ label, desc, children, cleanSearchNorm, visibleCount
 
 // Contains all data cleaning options and logic
 function CleanPanel({ show, onClose, busy, selectedCount, onApply }) {
+  const rowFilterSwitchId = useId();
+  const columnRemovalId = useId();
 
   const [cleanSearch, setCleanSearch] = useState("");
   const cleanSearchNorm = useMemo(() => String(cleanSearch || "").trim().toLowerCase(), [cleanSearch]);
@@ -88,6 +91,7 @@ function CleanPanel({ show, onClose, busy, selectedCount, onApply }) {
     () => ({
       removeDuplicates: false,
       removeEmptyRows: false,
+      removeRowsWithMissingValues: false,
 
       trimWhitespace: false,
       removeExtraSpaces: false,
@@ -150,6 +154,8 @@ function CleanPanel({ show, onClose, busy, selectedCount, onApply }) {
       columnToSplit: "",
       splitDelimiter: ",",
       newColumnNames: [],
+      removeColumns: false,
+      columnsToRemove: [],
       mergeColumns: false,
       columnsToMerge: [],
       mergeDelimiter: " ",
@@ -232,6 +238,7 @@ function CleanPanel({ show, onClose, busy, selectedCount, onApply }) {
       numericColumns: Array.isArray(opts.numericColumns) ? opts.numericColumns : [],
       fillColumns: Array.isArray(opts.fillColumns) ? opts.fillColumns : [],
       newColumnNames: Array.isArray(opts.newColumnNames) ? opts.newColumnNames : [],
+      columnsToRemove: [...new Set(opts.columnsToRemove.map(name => name.trim()).filter(Boolean))],
       columnsToMerge: Array.isArray(opts.columnsToMerge) ? opts.columnsToMerge : [],
       numericValidationColumns: Array.isArray(opts.numericValidationColumns) ? opts.numericValidationColumns : [],
       normalizeColumns: Array.isArray(opts.normalizeColumns) ? opts.normalizeColumns : [],
@@ -313,6 +320,12 @@ function CleanPanel({ show, onClose, busy, selectedCount, onApply }) {
       }
       const ch = String(opts.padCharacter || " ").slice(0, 1);
       payload.padCharacter = ch || " ";
+    }
+
+    if (opts.removeColumns && (!payload.columnsToRemove.length || payload.columnsToRemove.length > 100
+        || payload.columnsToRemove.some(column => column.length > 500))) {
+      toast.error("Specify 1 to 100 column names to remove, up to 500 characters each.");
+      return;
     }
 
     if (opts.splitColumn) {
@@ -462,6 +475,61 @@ function CleanPanel({ show, onClose, busy, selectedCount, onApply }) {
                     <ToggleRow busy={busy} checked={opts.removeDuplicates} onToggle={(v) => update("removeDuplicates", v)}>
                       <div className={FileExplorerStyles.cleanLabel}>Remove duplicates</div>
                       <div className={FileExplorerStyles.cleanDesc}>Keep only the first occurrence of identical rows.</div>
+                    </ToggleRow>
+                  </div>
+                </FilterableOption>
+                <FilterableOption label="Remove columns" desc="Remove named columns before row cleaning. Names not present in a file are ignored." cleanSearchNorm={cleanSearchNorm} visibleCountRef={visibleOptionsCount}>
+                  <div className={FileExplorerStyles.cleanRow}>
+                    <div className={FileExplorerStyles.cleanSwitchCol}>
+                      <Switch
+                        aria-label="Remove columns"
+                        checked={opts.removeColumns}
+                        onChange={(v) => update("removeColumns", v)}
+                        height={20}
+                        width={40}
+                        handleDiameter={16}
+                        offColor="#888"
+                        onColor="#9ABDDC"
+                        disabled={busy}
+                      />
+                    </div>
+                    <ToggleRow busy={busy} checked={opts.removeColumns} onToggle={(v) => update("removeColumns", v)}>
+                      <div className={FileExplorerStyles.cleanLabel}>Remove columns</div>
+                      <div className={FileExplorerStyles.cleanDesc}>Remove named columns before row cleaning. Names not present in a file are ignored.</div>
+                      <div className={FileExplorerStyles.cleanFieldRow} data-no-row-toggle>
+                        <label className={FileExplorerStyles.cleanFieldLabel} htmlFor={columnRemovalId}>Columns to remove</label>
+                        <textarea
+                            id={columnRemovalId}
+                            className={`${FileExplorerStyles.cleanControl} ${FileExplorerStyles.columnRemovalNames}`}
+                            data-no-row-toggle
+                            value={opts.columnsToRemove.join("\n")}
+                            onChange={(e) => update("columnsToRemove", e.target.value.split("\n"))}
+                            disabled={busy || !opts.removeColumns}
+                            placeholder="One column name per line"
+                            rows={3}
+                        />
+                      </div>
+                    </ToggleRow>
+                  </div>
+                </FilterableOption>
+                <FilterableOption label="Remove rows with missing values" desc="Drop rows if any remaining field is blank or whitespace. Removed columns are excluded; text such as NA is not blank." cleanSearchNorm={cleanSearchNorm} visibleCountRef={visibleOptionsCount}>
+                  <div className={FileExplorerStyles.cleanRow}>
+                    <div className={FileExplorerStyles.cleanSwitchCol}>
+                      <Switch
+                        aria-label="Remove rows with missing values"
+                        checked={opts.removeRowsWithMissingValues}
+                        onChange={(v) => update("removeRowsWithMissingValues", v)}
+                        height={20}
+                        width={40}
+                        handleDiameter={16}
+                        offColor="#888"
+                        onColor="#9ABDDC"
+                        disabled={busy}
+                      />
+                    </div>
+                    <ToggleRow busy={busy} checked={opts.removeRowsWithMissingValues} onToggle={(v) => update("removeRowsWithMissingValues", v)}>
+                      <div className={FileExplorerStyles.cleanLabel}>Remove rows with missing values</div>
+                      <div className={FileExplorerStyles.cleanDesc}>Drop rows if any remaining field is blank or whitespace. Removed columns are excluded; text such as NA is not blank.</div>
                     </ToggleRow>
                   </div>
                 </FilterableOption>
@@ -1595,11 +1663,22 @@ function CleanPanel({ show, onClose, busy, selectedCount, onApply }) {
                 <FilterableOption label="Filter rows" desc="Remove or keep rows by numeric, category or date conditions." cleanSearchNorm={cleanSearchNorm} visibleCountRef={visibleOptionsCount}>
                   <div className={`${FileExplorerStyles.cleanRow} ${FileExplorerStyles.rowFilterOption}`}>
                     <div className={FileExplorerStyles.cleanSwitchCol}>
-                      <input type="checkbox" aria-label="Filter rows" checked={opts.filterRows} disabled={busy}
-                        onChange={event => update("filterRows", event.target.checked)} />
+                      <Switch
+                        role="switch"
+                        aria-label="Filter rows"
+                        id={rowFilterSwitchId}
+                        checked={opts.filterRows}
+                        onChange={(value) => update("filterRows", value)}
+                        height={20}
+                        width={40}
+                        handleDiameter={16}
+                        offColor="#888"
+                        onColor="#9ABDDC"
+                        disabled={busy}
+                      />
                     </div>
                     <div className={FileExplorerStyles.cleanMainCol}>
-                      <div className={FileExplorerStyles.cleanLabel}>Filter rows</div>
+                      <label className={FileExplorerStyles.cleanLabel} htmlFor={rowFilterSwitchId}>Filter rows</label>
                       <RowFilterEditor value={opts.rowFilter} disabled={busy || !opts.filterRows} onChange={value => update("rowFilter", value)} />
                     </div>
                   </div>

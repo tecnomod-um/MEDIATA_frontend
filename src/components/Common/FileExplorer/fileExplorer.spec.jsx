@@ -794,6 +794,27 @@ describe("FileExplorer Main Component", () => {
     });
   });
 
+  test("keeps multi-selection mode readable and lets the user exit it from the footer", async () => {
+    renderOpenExplorer({category:"DATASETS"});
+    const row=(await screen.findByText("file1.csv")).closest('[role="button"]');
+    fireEvent.mouseDown(row);
+    await waitFor(()=>expect(screen.getByText("Selecting multiple files")).toBeInTheDocument());
+    fireEvent.mouseUp(row);
+    const second=(await screen.findByText("file2.xlsx")).closest('[role="button"]');
+    fireEvent.mouseDown(second);
+    fireEvent.mouseUp(second);
+    fireEvent.click(second);
+    expect(screen.getByRole("button",{name:"Rename file"})).toBeDisabled();
+    expect(screen.getByRole("button",{name:"Delete"})).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button",{name:"Exit multi-select mode"}));
+    expect(screen.queryByText("Selecting multiple files")).not.toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Open"})).toBeDisabled();
+    expect(screen.getByRole("button",{name:"Rename file"})).toBeDisabled();
+    expect(screen.getByRole("button",{name:"Delete"})).toBeDisabled();
+    await selectFile("file2.xlsx");
+    expect(screen.getByRole("button",{name:"Rename file"})).not.toBeDisabled();
+  });
+
   test("runs cleaning for the selected dataset file", async () => {
     renderOpenExplorer({ category: "DATASETS" });
 
@@ -814,6 +835,49 @@ describe("FileExplorer Main Component", () => {
     expect(
       petitionHandler.validateCleanExplorerFile.mock.invocationCallOrder[0]
     ).toBeLessThan(petitionHandler.startCleaningBatch.mock.invocationCallOrder[0]);
+  });
+
+  test("Escape outside multi-selection does not discard the current file selection", async () => {
+    renderOpenExplorer({category:"DATASETS"});
+    await selectFile();
+    fireEvent.keyDown(document,{key:"Escape"});
+    expect(screen.getByRole("button",{name:"Rename file"})).not.toBeDisabled();
+  });
+
+  test("alternate column names require explicit node capability before starting a batch", async () => {
+    petitionHandler.validateCleanExplorerFile.mockResolvedValue({...validation,rowFilterApplied:true,retainedCohortPolicyVersion:1});
+    renderOpenExplorer({category:"DATASETS"});
+    await selectFile();
+    fireEvent.click(screen.getByRole("button",{name:/Data cleaning/i}));
+    fireEvent.click(screen.getByRole("switch",{name:"Filter rows"}));
+    fireEvent.change(screen.getByLabelText("Column 1"),{target:{value:"Age at injury"}});
+    fireEvent.change(screen.getByLabelText("Value 1"),{target:{value:"18"}});
+    fireEvent.click(screen.getByText("Other column names"));
+    fireEvent.change(screen.getByLabelText("Other column names 1"),{target:{value:"AGEINJURY\nAge in years"}});
+    fireEvent.click(screen.getByTitle(/apply cleaning/i));
+    await waitFor(()=>expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("does not support alternate filter column names")));
+    expect(petitionHandler.startCleaningBatch).not.toHaveBeenCalled();
+  });
+
+  test("missing-field removal cannot silently run on a node without support", async () => {
+    renderOpenExplorer({category:"DATASETS"});
+    await selectFile();
+    fireEvent.click(screen.getByRole("button",{name:/Data cleaning/i}));
+    fireEvent.click(screen.getByText("Remove rows with missing values"));
+    fireEvent.click(screen.getByTitle(/apply cleaning/i));
+    await waitFor(()=>expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("does not support missing-value row removal")));
+    expect(petitionHandler.startCleaningBatch).not.toHaveBeenCalled();
+  });
+
+  test("column removal requires node support before a batch can start", async () => {
+    renderOpenExplorer({category:"DATASETS"});
+    await selectFile();
+    fireEvent.click(screen.getByRole("button",{name:/Data cleaning/i}));
+    fireEvent.click(screen.getByText("Remove columns"));
+    fireEvent.change(screen.getByLabelText("Columns to remove"),{target:{value:"NIHSS (/42)"}});
+    fireEvent.click(screen.getByTitle(/apply cleaning/i));
+    await waitFor(()=>expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("does not support column removal")));
+    expect(petitionHandler.startCleaningBatch).not.toHaveBeenCalled();
   });
 
   test("aborts all selected files when the general cleaning preflight fails", async () => {
@@ -839,7 +903,7 @@ describe("FileExplorer Main Component", () => {
     await selectFile("file1.csv");
     fireEvent.click((await screen.findByText("file2.xlsx")).closest('[role="button"]'),{ctrlKey:true});
     fireEvent.click(screen.getByRole("button",{name:/Data cleaning/i}));
-    fireEvent.click(screen.getByRole("checkbox",{name:"Filter rows"}));
+    fireEvent.click(screen.getByRole("switch",{name:"Filter rows"}));
     fireEvent.change(screen.getByLabelText("Column 1"),{target:{value:"Age"}});
     fireEvent.change(screen.getByLabelText("Value 1"),{target:{value:"17"}});
     fireEvent.click(screen.getByTitle(/apply cleaning/i));
@@ -855,7 +919,7 @@ describe("FileExplorer Main Component", () => {
     renderOpenExplorer({category:"DATASETS"});
     await selectFile();
     fireEvent.click(screen.getByRole("button",{name:/Data cleaning/i}));
-    fireEvent.click(screen.getByRole("checkbox",{name:"Filter rows"}));
+    fireEvent.click(screen.getByRole("switch",{name:"Filter rows"}));
     fireEvent.change(screen.getByLabelText("Column 1"),{target:{value:"Age"}});
     fireEvent.change(screen.getByLabelText("Value 1"),{target:{value:"17"}});
     fireEvent.click(screen.getByTitle(/apply cleaning/i));
@@ -871,7 +935,7 @@ describe("FileExplorer Main Component", () => {
     await selectFile("file1.csv");
     fireEvent.click((await screen.findByText("file2.xlsx")).closest('[role="button"]'),{ctrlKey:true});
     fireEvent.click(screen.getByRole("button",{name:/Data cleaning/i}));
-    fireEvent.click(screen.getByRole("checkbox",{name:"Filter rows"}));
+    fireEvent.click(screen.getByRole("switch",{name:"Filter rows"}));
     fireEvent.change(screen.getByLabelText("Column 1"),{target:{value:"Age"}});
     fireEvent.change(screen.getByLabelText("Value 1"),{target:{value:"17"}});
     fireEvent.click(screen.getByTitle(/apply cleaning/i));
@@ -1061,8 +1125,6 @@ describe("FileExplorer sub-components", () => {
       startRename: vi.fn(),
       openCleanPanel: vi.fn(),
       requestDelete: vi.fn(),
-      multiMode: false,
-      setMultiMode: vi.fn(),
       busy: false,
       load: vi.fn(),
       onClose: vi.fn(),
@@ -1087,13 +1149,6 @@ describe("FileExplorer sub-components", () => {
     it("disables Rename button when selection count is not 1", () => {
       render(<FileToolbar {...defaultProps} selectedCount={2} />);
       expect(screen.getByRole("button", { name: /Rename file/i })).toBeDisabled();
-    });
-
-    it("shows multi-select mode pill when active", () => {
-      render(<FileToolbar {...defaultProps} multiMode={true} />);
-      expect(
-        screen.getByRole("button", { name: /selecting multiple files/i })
-      ).toBeInTheDocument();
     });
 
     it("does not show close button when onClose is not provided", () => {

@@ -11,6 +11,32 @@ function Editor() {
   return <RowFilterEditor value={value} onChange={setValue} disabled={false} />;
 }
 describe("Cleaning row filter", () => {
+  it("keeps one numeric condition with explicit alternative column names", () => {
+    render(<Editor />);
+    fireEvent.change(screen.getByLabelText("Column 1"),{target:{value:"Age at injury"}});
+    fireEvent.click(screen.getByText("Other column names"));
+    fireEvent.change(screen.getByLabelText("Other column names 1"),{target:{value:"AGEINJURY\nAge in years\n\nAGEINJURY"}});
+    expect(screen.getByLabelText("Type 1")).toHaveValue("DECIMAL");
+    const filter=newRowFilter(); filter.rules[0].alternativeColumns=["AGEINJURY","Age in years","","AGEINJURY"];
+    expect(rowFilterPayload(filter).rules[0].alternativeColumns).toEqual(["AGEINJURY","Age in years"]);
+  });
+  it("uses a switch that preserves conditions and is disabled while cleaning", () => {
+    const props={show:true,busy:false,selectedCount:1,onApply:vi.fn(),onClose:vi.fn()};
+    const {rerender}=render(<CleanPanel {...props} />);
+    const toggle=screen.getByRole("switch",{name:"Filter rows"});
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByLabelText("Column 1")).toBeDisabled();
+    fireEvent.click(screen.getByText("Filter rows",{selector:"label"}));
+    fireEvent.change(screen.getByLabelText("Column 1"),{target:{value:"Age"}});
+    fireEvent.click(toggle);
+    expect(screen.getByLabelText("Column 1")).toBeDisabled();
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(screen.getByLabelText("Column 1")).toHaveValue("Age");
+    rerender(<CleanPanel {...props} busy />);
+    expect(toggle).toBeDisabled();
+    expect(screen.getByLabelText("Column 1")).toBeDisabled();
+  });
   it("ignores blank lines in category sets without changing the editable rule", () => {
     const filter=newRowFilter();
     Object.assign(filter.rules[0],{column:"Group",type:"CATEGORY",operator:"IN",values:["A,B",""," C ",""]});
@@ -22,16 +48,16 @@ describe("Cleaning row filter", () => {
   it("submits a complete remove-under-17 cleaning request", () => {
     const onApply=vi.fn();
     render(<CleanPanel show busy={false} selectedCount={2} onApply={onApply} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("checkbox",{name:"Filter rows"}));
+    fireEvent.click(screen.getByRole("switch",{name:"Filter rows"}));
     fireEvent.change(screen.getByLabelText("Column 1"),{target:{value:"Age"}});
     fireEvent.change(screen.getByLabelText("Value 1"),{target:{value:"17"}});
     fireEvent.click(screen.getByTitle("Apply cleaning to selected files"));
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({filterRows:true,rowFilter:{action:"REMOVE",match:"ALL",invalidPolicy:"FAIL",
-      rules:[expect.objectContaining({column:"Age",type:"INTEGER",operator:"LT",values:["17"]})]}}));
+      rules:[expect.objectContaining({column:"Age",type:"DECIMAL",operator:"LT",values:["17"]})]}}));
   });
   it("prevents incomplete conditions from reaching the server", () => {
     const onApply=vi.fn(); render(<CleanPanel show selectedCount={1} onApply={onApply} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("checkbox",{name:"Filter rows"}));
+    fireEvent.click(screen.getByRole("switch",{name:"Filter rows"}));
     fireEvent.click(screen.getByTitle("Apply cleaning to selected files"));
     expect(onApply).not.toHaveBeenCalled(); expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("column"));
   });
